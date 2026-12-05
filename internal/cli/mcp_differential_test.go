@@ -424,11 +424,11 @@ var diffCases = []diffCase{
 		wantError: "invalid_arguments: splits: minItems: array length 1 is less than 2", cliError: "a split needs two or more --split lines; for one category, use --category"},
 	{tool: "transactions_update", args: `{"ids":[""],"memo":"x"}`, cli: []string{"transactions", "update", "", "--memo", "x"}, wantError: `invalid_arguments: ids: ids/items: minLength: "" contains 0 Unicode code points, fewer than 1`, cliError: "an ID is empty; give each ID in full"},
 	// Text that is not an ID is refused before any request.
-	{tool: "transactions_get", args: `{"id":"../x"}`, cli: []string{"transactions", "get", "../x"}, wantError: `rejected: "../x" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`},
-	{tool: "transactions_delete", args: `{"id":"x?y=1"}`, cli: []string{"transactions", "delete", "x?y=1"}, wantError: `rejected: "x?y=1" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`},
-	{tool: "scheduled_get", args: `{"id":"."}`, cli: []string{"scheduled", "get", "."}, wantError: `rejected: "." is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`},
-	{tool: "transactions_update", args: `{"ids":["a b"],"memo":"x"}`, cli: []string{"transactions", "update", "a b", "--memo", "x"}, wantError: `rejected: "a b" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`},
-	{tool: "transactions_clear", args: `{"ids":["a%2Fb"]}`, cli: []string{"transactions", "clear", "a%2Fb"}, wantError: `rejected: "a%2Fb" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`},
+	{tool: "transactions_get", args: `{"id":"../x"}`, cli: []string{"transactions", "get", "../x"}, wantError: `rejected: "../x" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`},
+	{tool: "transactions_delete", args: `{"id":"x?y=1"}`, cli: []string{"transactions", "delete", "x?y=1"}, wantError: `rejected: "x?y=1" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`},
+	{tool: "scheduled_get", args: `{"id":"."}`, cli: []string{"scheduled", "get", "."}, wantError: `rejected: "." is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`},
+	{tool: "transactions_update", args: `{"ids":["a b"],"memo":"x"}`, cli: []string{"transactions", "update", "a b", "--memo", "x"}, wantError: `rejected: "a b" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`},
+	{tool: "transactions_clear", args: `{"ids":["a%2Fb"]}`, cli: []string{"transactions", "clear", "a%2Fb"}, wantError: `rejected: "a%2Fb" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`},
 	// Schema refusals the audit driver found, each refused by the command too.
 	{tool: "accounts_create", args: `{"name":"","type":"cash","balance":0}`, cli: []string{"accounts", "create", "", "--type", "cash", "--balance", "0"},
 		wantError: `invalid_arguments: name: minLength: "" contains 0 Unicode code points, fewer than 1`, cliError: "NAME must not be empty"},

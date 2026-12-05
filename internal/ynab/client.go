@@ -159,7 +159,7 @@ func CheckID(id string) error {
 	case id == "":
 		return errors.New("an ID is empty; give each ID in full")
 	case id == "." || id == ".." || strings.ContainsFunc(id, bad):
-		return fmt.Errorf("%q is not an ID; an ID has no /, \\, ?, #, %%, spaces, or control characters, and is not . or ..", id)
+		return fmt.Errorf("%q is not an ID; an ID is never . or .. and has no /, \\, ?, #, %%, spaces, or control characters", id)
 	}
 	return nil
 }

@@ -219,16 +219,16 @@ func TestIDsStayOnePathSegment(t *testing.T) {
 	}
 	for id, want := range map[string]string{
 		"":         "an ID is empty; give each ID in full",
-		"x?y=1":    `"x?y=1" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
-		"../x":     `"../x" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
-		"..":       `".." is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
-		".":        `"." is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
-		`a\b`:      `"a\\b" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
-		"a#b":      `"a#b" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
-		"a%2Fb":    `"a%2Fb" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
-		"a b":      `"a b" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
-		"a\tb":     `"a\tb" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
-		"a\u0000b": `"a\x00b" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
+		"x?y=1":    `"x?y=1" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		"../x":     `"../x" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		"..":       `".." is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		".":        `"." is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		`a\b`:      `"a\\b" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		"a#b":      `"a#b" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		"a%2Fb":    `"a%2Fb" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		"a b":      `"a b" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		"a\tb":     `"a\tb" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		"a\u0000b": `"a\x00b" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
 	} {
 		if err := CheckID(id); err == nil || err.Error() != want {
 			t.Errorf("CheckID(%q) = %v, want %s", id, err, want)
