@@ -3,9 +3,11 @@
 package cli
 
 import (
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/jmcampanini/ynab-cli/internal/fakeynab"
 	"github.com/jmcampanini/ynab-cli/internal/status"
 )
 
@@ -56,4 +58,35 @@ func TestFakeAPIBuildRejectsMalformedClock(t *testing.T) {
 	if err == nil || status.Code(err) != status.ExitFailure {
 		t.Errorf("fakeAPIDependencies() error = %v (exit %d), want exit 1 naming YNAB_NOW", err, status.Code(err))
 	}
+}
+
+// TestFakeAPIBuildAgreesWithTheFakeOnTodayAcrossOffsets runs a write
+// dated "today" at a clock whose local date is a day ahead of UTC; the
+// fake refuses future dates, so the two clocks must agree on the date.
+func TestFakeAPIBuildAgreesWithTheFakeOnTodayAcrossOffsets(t *testing.T) {
+	const clock = "2026-09-16T08:00:00+10:00"
+	now, err := time.Parse(time.RFC3339, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(fakeynab.New(fakeynab.Options{Now: now}))
+	t.Cleanup(server.Close)
+	session := newFakeSession(t)
+	session.url = server.URL
+	session.deps.lookupEnv = func(name string) string {
+		return map[string]string{"YNAB_BASE_URL": server.URL + "/v1", "YNAB_NOW": clock}[name]
+	}
+	if session.deps, err = fakeAPIDependencies(session.deps); err != nil {
+		t.Fatal(err)
+	}
+	if got := session.deps.now().Format(time.RFC3339); got != "2026-09-15T22:00:00Z" {
+		t.Errorf("now() = %s, want the same instant in UTC", got)
+	}
+
+	created := session.one(t, "transactions", "create", "--account", "Checking", "--date", "today", "--amount", "-1", "--allow-writes")
+
+	if created.ID == "" {
+		t.Errorf("created = %+v, want the stored transaction", created)
+	}
+	session.run(t, []string{"transactions", "get", created.ID}, "2026-09-15")
 }
