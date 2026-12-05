@@ -254,7 +254,10 @@ const targetHelp = `Targets:
   target it makes a monthly "plan your spending" target, or a "monthly
   funding" target on a credit card payment category. --target-date sets
   the due date without changing the target's type or frequency; the date
-  is YYYY-MM-DD or YYYY-MM.
+  is YYYY-MM-DD or YYYY-MM. The API cannot choose a target's type, so
+  --target with --target-date on a category without a target makes a
+  monthly "plan your spending" target due that date; a "have a balance
+  by date" target can be made only in the app.
   --target-frequency monthly, weekly, or yearly makes a repeating "plan
   your spending" target, replacing any existing one, with the --target
   amount or, on update, the current target's amount. A monthly target may

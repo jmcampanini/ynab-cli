@@ -35,6 +35,18 @@ func parseSplit(text string) (splitLine, error) {
 	return splitLine{amount: amount, category: category, memo: memo}, nil
 }
 
+// parseSplits parses every --split value.
+func parseSplits(texts []string) ([]splitLine, error) {
+	lines := make([]splitLine, len(texts))
+	for i, text := range texts {
+		var err error
+		if lines[i], err = parseSplit(text); err != nil {
+			return nil, err
+		}
+	}
+	return lines, nil
+}
+
 func newTransactionsCreate(a *app) *cobra.Command {
 	var output outputFlags
 	var fields transactionFields
@@ -83,12 +95,9 @@ the create. A dry run makes every read and skips the create.
 			if len(splits) > 0 && cmd.Flags().Changed("category") {
 				return errors.New("--split and --category cannot be combined; a split's lines carry the categories")
 			}
-			lines := make([]splitLine, len(splits))
-			for i, text := range splits {
-				var err error
-				if lines[i], err = parseSplit(text); err != nil {
-					return err
-				}
+			lines, err := parseSplits(splits)
+			if err != nil {
+				return err
 			}
 
 			s, err := a.openTransactionWrite(cmd, dryRun)
@@ -105,7 +114,7 @@ the create. A dry run makes every read and skips the create.
 				}
 			}
 			change.ImportID = importID
-			if change.Subtransactions, err = s.resolveSplits(cmd, lines, ynab.Amount(*change.Milliunits)); err != nil {
+			if change.Subtransactions, err = s.resolveSplits(cmd, lines, new(ynab.Amount(*change.Milliunits))); err != nil {
 				return err
 			}
 
@@ -146,9 +155,9 @@ the create. A dry run makes every read and skips the create.
 	return command
 }
 
-// resolveSplits resolves each line's category and amount and checks that
-// the lines sum to the transaction's amount.
-func (s *writeSession) resolveSplits(cmd *cobra.Command, lines []splitLine, total ynab.Amount) ([]ynab.SaveSubtransaction, error) {
+// resolveSplits resolves each line's category and amount. total, when
+// set, is the amount the lines must sum to.
+func (s *writeSession) resolveSplits(cmd *cobra.Command, lines []splitLine, total *ynab.Amount) ([]ynab.SaveSubtransaction, error) {
 	if len(lines) == 0 {
 		return nil, nil
 	}
@@ -171,8 +180,8 @@ func (s *writeSession) resolveSplits(cmd *cobra.Command, lines []splitLine, tota
 			subtransactions[i].Memo = &memo
 		}
 	}
-	if sum != total {
-		return nil, fmt.Errorf("--split lines total %s but --amount is %s", sum, total)
+	if total != nil && sum != *total {
+		return nil, fmt.Errorf("--split lines total %s but --amount is %s", sum, *total)
 	}
 	return subtransactions, nil
 }

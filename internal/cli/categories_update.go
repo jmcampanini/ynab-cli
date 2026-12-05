@@ -91,8 +91,13 @@ the update. The API cannot delete or hide a category.
 			if err := target.resolve(cmd, s, &save, creditCard); err != nil {
 				return err
 			}
-			if save.TargetFrequency != "" && !save.TargetAmount.Set && category.TargetType == nil {
-				return fmt.Errorf("category %q has no target to repeat; give --target with --target-frequency", args[0])
+			if save.TargetFrequency != "" && !save.TargetAmount.Set {
+				if category.TargetType == nil {
+					return fmt.Errorf("category %q has no target to repeat; give --target with --target-frequency", args[0])
+				}
+				// The API requires goal_target with goal_frequency, so the
+				// current amount is sent.
+				save.SetTargetAmount(category.TargetAmount)
 			}
 
 			rest := fmt.Sprintf(" category %q", group.Name+": "+category.Name)

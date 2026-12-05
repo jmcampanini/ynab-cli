@@ -227,6 +227,8 @@ func TestBulkFieldCommandsSendTheirBodies(t *testing.T) {
 	}{
 		{[]string{"update", "t3", "t5", "--memo", "", "--flag", "none", "--transfer-to", "Chase Checking"}, `{"transactions":[{"flag_color":null,"id":"t3","memo":"","payee_id":"tp1"},{"flag_color":null,"id":"t5","memo":"","payee_id":"tp1"}]}`, "updated 2 transactions"},
 		{[]string{"update", "t3", "--payee", "Corner Store"}, `{"transactions":[{"id":"t3","payee_name":"Corner Store"}]}`, `updated 1 transaction and created the payee "Corner Store"`},
+		// t3 is a plain -12.34 Visa transaction in Dining Out (c3); Rent is c2.
+		{[]string{"update", "t3", "--split", "Rent=-10", "--split", "Dining Out=-2.34:snacks"}, `{"transactions":[{"id":"t3","subtransactions":[{"category_id":"c2","amount":-10000},{"category_id":"c3","memo":"snacks","amount":-2340}]}]}`, "updated 1 transaction"},
 		{[]string{"categorize", "--category", "Bills: Internet", "t5"}, `{"transactions":[{"category_id":"c1","id":"t5"}]}`, "categorized 1 transaction"},
 		{[]string{"categorize", "--all-uncategorized", "--category", "c3"}, `{"transactions":[{"category_id":"c3","id":"t5"},{"category_id":"c3","id":"t4"}]}`, "categorized 2 transactions"},
 		{[]string{"approve", "--all-unapproved", "--account", "Visa"}, `{"transactions":[{"approved":true,"id":"t3"}]}`, "approved 1 transaction"},
@@ -423,7 +425,10 @@ func TestInvalidWritesUseTheCorrectExitStatusWithoutWriting(t *testing.T) {
 		{[]string{"create", "--account", "Visa", "--date", "today", "--amount", "-1", "--payee", ""}, "--payee needs", status.ExitFailure},
 		{[]string{"create", "--account", "Visa", "--date", "next week", "--amount", "-1"}, "invalid date", status.ExitFailure},
 		{[]string{"update", "t3"}, "at least one field flag", status.ExitFailure},
-		{[]string{"update", "t3", "--split", "Rent=-1"}, "unknown flag", status.ExitUsage},
+		{[]string{"update", "t3", "--split", "Rent=-1"}, "split lines total -$1.00 but transaction t3's amount is -$12.34", status.ExitFailure},
+		{[]string{"update", "t1", "--split", "Rent=-100"}, "transaction t1 is already a split; the API cannot change its lines", status.ExitFailure},
+		{[]string{"update", "t3", "t5", "--split", "Rent=-1"}, "--split takes one transaction; name one ID", status.ExitFailure},
+		{[]string{"update", "t3", "--split", "Rent=-1", "--category", "Rent"}, "[category split]", status.ExitUsage},
 		{[]string{"update", "t3", "--import-id", "x"}, "unknown flag", status.ExitUsage},
 		{[]string{"approve"}, "--all-unapproved", status.ExitFailure},
 		{[]string{"approve", "t3", "--all-unapproved"}, "not both", status.ExitFailure},

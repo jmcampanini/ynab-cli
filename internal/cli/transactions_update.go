@@ -12,6 +12,7 @@ import (
 func newTransactionsUpdate(a *app) *cobra.Command {
 	var output outputFlags
 	var fields transactionFields
+	var splits []string
 	var dryRun bool
 	command := &cobra.Command{
 		Use: "update ID... [field flags]", Short: "Change fields on one or more transactions",
@@ -23,13 +24,17 @@ values. The flags are those of 'transactions create': --account, --date,
 clears it), --cleared, --approved (or --approved=false), and --flag (none
 removes the flag).
 
-There is no --split; use 'api put' to convert an existing transaction to
-a split. The API cannot change the lines once it is a split. There is
-no --import-id, because the API treats it as a way to name a transaction
-rather than a field to set. Bulk updates reject changes to a split's date
-or amount; --category is ignored. Dry runs reject those date and amount
-changes too. --transfer-to with --category is refused when the transaction
-and the target are both plan accounts.
+--split CATEGORY=AMOUNT[:memo], repeated, turns one transaction that is
+not a split into one, keeping its ID, cleared state, and approval. The
+lines must total its amount, or --amount when given, and --category is
+refused. The API cannot change a split's lines once it exists, and
+refuses a split on a tracking account or on a transfer between plan
+accounts. --split reads the transaction first. There is no --import-id,
+because the API treats it as a way to name a transaction rather than a
+field to set. Bulk updates reject changes to a split's date or amount;
+--category is ignored. Dry runs reject those date and amount changes
+too. --transfer-to with --category is refused when the transaction and
+the target are both plan accounts.
 
 Requests: the plans endpoint, the accounts endpoint, the payees endpoint
 with --payee, the categories endpoint with --category, then one bulk
@@ -43,8 +48,15 @@ each transaction's account.
   ynab transactions update 7a3e... --cleared reconciled --allow-writes`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: run(func(cmd *cobra.Command, args []string) error {
-			if !fields.given(cmd) {
+			if !fields.given(cmd) && len(splits) == 0 {
 				return errors.New("give at least one field flag to change")
+			}
+			if len(splits) > 0 && len(uniqueIDs(args)) != 1 {
+				return errors.New("--split takes one transaction; name one ID")
+			}
+			lines, err := parseSplits(splits)
+			if err != nil {
+				return err
 			}
 
 			s, err := a.openTransactionWrite(cmd, dryRun)
@@ -55,7 +67,13 @@ each transaction's account.
 			if err != nil {
 				return err
 			}
+			if change.Subtransactions, err = s.resolveSplits(cmd, lines, nil); err != nil {
+				return err
+			}
 			write := bulkWrite{base: "update", change: change, ids: args, past: "updated"}
+			if len(lines) > 0 {
+				write.check = func(tx ynab.Transaction) error { return splitCheck(tx, change, s.plan.CurrencyFormat) }
+			}
 			if change.PayeeName != nil {
 				write.note = fmt.Sprintf("and created the payee %q", *change.PayeeName)
 			}
@@ -65,7 +83,13 @@ each transaction's account.
 						return err
 					}
 				} else {
+					splitting := write.check
 					write.check = func(tx ynab.Transaction) error {
+						if splitting != nil {
+							if err := splitting(tx); err != nil {
+								return err
+							}
+						}
 						return transferCategoryConflict(s.accountByID(tx.AccountID), *transfer)
 					}
 				}
@@ -75,6 +99,8 @@ each transaction's account.
 	}
 	output.bind(command, true)
 	fields.bind(command)
+	command.Flags().StringArrayVar(&splits, "split", nil, "Split line CATEGORY=AMOUNT[:memo]; repeatable")
+	command.MarkFlagsMutuallyExclusive("split", "category")
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "Preview the records without changing them")
 	completeTransactionFields(command, a)
 	return command
@@ -94,7 +120,7 @@ func (f *transactionFields) given(cmd *cobra.Command) bool {
 }
 
 var transactionsUpdateTool = mcpTool{
-	description: `Apply the same field changes to each transaction named and return them as stored; fields not given keep their values. A payee name that matches nothing creates the payee.`,
+	description: `Apply the same field changes to each transaction named and return them as stored; fields not given keep their values. A payee name that matches nothing creates the payee. splits turns one transaction into a split; the API cannot change a split's lines afterwards.`,
 	effect:      mcpSets,
 	record:      reflect.TypeFor[writeRecord](),
 	recordDoc:   "Transaction",
@@ -109,5 +135,26 @@ var transactionsUpdateTool = mcpTool{
 		"memo":        {description: "Memo text; an empty string clears it"},
 		"approved":    {value: boolValue{}, description: "true marks approved, false unapproved"},
 		"flag":        {description: "Flag color, or none to remove the flag"},
+		"split":       {name: "splits", value: splitLinesValue{}, description: "Make one transaction that is not a split into one, keeping its ID, with these lines, which must total its amount or amount"},
 	},
+}
+
+// splitCheck refuses splitting a transaction that is already a split, or
+// whose amount, after the change, the lines do not total.
+func splitCheck(tx ynab.Transaction, change ynab.SaveTransaction, currency *ynab.CurrencyFormat) error {
+	if len(tx.Subtransactions) > 0 {
+		return fmt.Errorf("transaction %s is already a split; the API cannot change its lines", tx.ID)
+	}
+	amount := tx.Amount
+	if change.Milliunits != nil {
+		amount = ynab.Amount(*change.Milliunits)
+	}
+	var sum ynab.Amount
+	for _, line := range change.Subtransactions {
+		sum += ynab.Amount(line.Milliunits)
+	}
+	if sum != amount {
+		return fmt.Errorf("split lines total %s but transaction %s's amount is %s", sum.Format(currency), tx.ID, amount.Format(currency))
+	}
+	return nil
 }

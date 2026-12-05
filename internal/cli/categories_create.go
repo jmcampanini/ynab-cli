@@ -88,7 +88,7 @@ delete a category afterwards; it can hide one only in the app.
 }
 
 var categoriesCreateTool = mcpTool{
-	description: `Create a category in a group and return it as stored with this month's amounts, optionally with a note and a target. Every target argument needs target_amount. The API cannot delete a category afterwards. A name the group already has, ignoring case, is refused, as are the Credit Card Payments and internal groups.`,
+	description: `Create a category in a group and return it as stored with this month's amounts, optionally with a note and a target. Every target argument needs target_amount. The API cannot make a balance-by-date target: target_amount with target_date makes a monthly plan-your-spending target due that date. The API cannot delete a category afterwards. A name the group already has, ignoring case, is refused, as are the Credit Card Payments and internal groups.`,
 	effect:      mcpCreates,
 	record:      reflect.TypeFor[categoryview.WriteRecord](),
 	recordDoc:   "Category",

@@ -54,7 +54,7 @@ func TestCategoriesCreateAndUpdateSendTheSaveBody(t *testing.T) {
 		{[]string{"update", "Bills: Rent", "--group", "Fun"}, `PATCH /plans/p1/categories/c2 {"category":{"category_group_id":"g2"}}`},
 		{[]string{"update", "Rent", "--no-target"}, `PATCH /plans/p1/categories/c2 {"category":{"goal_target":null}}`},
 		{[]string{"update", "Rent", "--target-date", "2027-01-15"}, `PATCH /plans/p1/categories/c2 {"category":{"goal_target_date":"2027-01-15"}}`},
-		{[]string{"update", "Rent", "--target-frequency", "monthly", "--target-date", "2027-01"}, `PATCH /plans/p1/categories/c2 {"category":{"goal_target_date":"2027-01-01","goal_frequency":"monthly"}}`},
+		{[]string{"update", "Rent", "--target-frequency", "monthly", "--target-date", "2027-01"}, `PATCH /plans/p1/categories/c2 {"category":{"goal_target":1500000,"goal_target_date":"2027-01-01","goal_frequency":"monthly"}}`},
 		{[]string{"update", "Rent", "--needs-whole-amount"}, `PATCH /plans/p1/categories/c2 {"category":{"goal_needs_whole_amount":true}}`},
 		{[]string{"update", "Credit Card Payments: Visa", "--target", "100"}, `PATCH /plans/p1/categories/c6 {"category":{"goal_target":100000}}`},
 		{[]string{"update", "Wishes: Internet", "--target", "750"}, `PATCH /plans/p1/categories/c5 {"category":{"goal_target":750000}}`},
