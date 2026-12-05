@@ -239,7 +239,7 @@ func (b *seeder) householdSpecials() {
 // without a category.
 func (b *seeder) householdCurrent() {
 	cur := b.cur
-	l := computeLedger(b.p)
+	l := computeLedger(b.p, cur)
 	overspend := func(category string, extra float64) int64 {
 		available := l.cells[cur][b.categories[category].id].available
 		return -(max(available, 0) + units(extra))

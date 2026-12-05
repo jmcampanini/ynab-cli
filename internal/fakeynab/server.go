@@ -24,7 +24,8 @@ type Options struct {
 }
 
 // Server is a stateful fake of the YNAB API. It serves the API under
-// /v1 and the control endpoints under /_fake. It is safe for concurrent
+// /v1 and the control endpoints under /_fake; every request outside
+// /_fake is logged, including those it answers 404. It is safe for concurrent
 // use; requests are handled one at a time.
 type Server struct {
 	knowledge int64
@@ -85,14 +86,11 @@ func (s *Server) reset() {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	switch {
-	case r.URL.Path == "/v1" || strings.HasPrefix(r.URL.Path, "/v1/"):
-		s.serveAPI(w, r)
-	case strings.HasPrefix(r.URL.Path, "/_fake/"):
+	if strings.HasPrefix(r.URL.Path, "/_fake/") {
 		s.serveControl(w, r)
-	default:
-		writeError(w, uriNotFound(r.Method, r.URL.Path))
+		return
 	}
+	s.serveAPI(w, r)
 }
 
 func (s *Server) serveControl(w http.ResponseWriter, r *http.Request) {
@@ -127,23 +125,37 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 
 	status, payload := s.handle(r, body)
-	entry := loggedRequest{
+	s.log = append(s.log, loggedRequest{
 		Seq: len(s.log) + 1, Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery,
-		Body: json.RawMessage("null"), Status: status,
-	}
-	var compact bytes.Buffer
-	if json.Valid(body) && json.Compact(&compact, body) == nil {
-		entry.Body = compact.Bytes()
-	}
-	s.log = append(s.log, entry)
+		Body: loggedBody(body), Status: status,
+	})
 	writeJSON(w, status, payload)
 }
 
-// handle answers one /v1 request with a status and a JSON payload,
-// either the data envelope or the error envelope.
+// loggedBody is the request body as the log keeps it: null when empty,
+// the JSON value when it parses, and otherwise the raw text as a JSON
+// string.
+func loggedBody(body []byte) json.RawMessage {
+	if len(bytes.TrimSpace(body)) == 0 {
+		return json.RawMessage("null")
+	}
+	var compact bytes.Buffer
+	if json.Compact(&compact, body) == nil {
+		return compact.Bytes()
+	}
+	text, _ := json.Marshal(string(body))
+	return text
+}
+
+// handle answers one request outside /_fake with a status and a JSON
+// payload, either the data envelope or the error envelope.
 func (s *Server) handle(r *http.Request, body []byte) (int, any) {
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || strings.TrimSpace(token) == "" {
+	if r.URL.Path != "/v1" && !strings.HasPrefix(r.URL.Path, "/v1/") {
+		return errorPayload(uriNotFound(r.Method, r.URL.Path))
+	}
+	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	token = strings.TrimSpace(token)
+	if !strings.EqualFold(scheme, "Bearer") || token == "" {
 		return errorPayload(notAuthorized())
 	}
 	if s.rateLimit > 0 {
@@ -193,11 +205,6 @@ type errorDetail struct {
 
 func errorPayload(err *apiError) (int, any) {
 	return err.status, map[string]errorDetail{"error": {ID: err.id, Name: err.name, Detail: err.detail}}
-}
-
-func writeError(w http.ResponseWriter, err *apiError) {
-	status, payload := errorPayload(err)
-	writeJSON(w, status, payload)
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

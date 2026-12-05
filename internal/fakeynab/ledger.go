@@ -33,7 +33,11 @@ type monthTotals struct {
 	readyToAssign int64
 }
 
-func computeLedger(p *plan) *ledger {
+// computeLedger derives every amount from the register and the assigned
+// amounts. current is the plan month of "now": its ready to assign, and
+// that of every later month, is reduced by what is already assigned in
+// the months after it.
+func computeLedger(p *plan, current month) *ledger {
 	l := &ledger{
 		accounts: map[string]balances{},
 		cells:    map[month]map[string]cell{},
@@ -124,6 +128,15 @@ func computeLedger(p *plan) *ledger {
 		l.cells[m] = cells
 		l.months[m] = totals
 	}
+	var assignedLater int64
+	for m := p.lastMonth; m >= p.firstMonth; m-- {
+		if m >= current {
+			totals := l.months[m]
+			totals.readyToAssign -= assignedLater
+			l.months[m] = totals
+		}
+		assignedLater += l.months[m].budgeted
+	}
 	return l
 }
 
@@ -137,51 +150,58 @@ type goal struct {
 }
 
 // evaluateGoal computes what a target needs in month m from the
-// category's amounts that month. Funding counts the carryover for
-// balance and refill targets and only the month's assignment for
-// monthly funding, set-aside, and debt targets. A target snoozed in m
-// asks for nothing that month.
+// category's amounts that month.
+//
+//   - Monthly funding and debt targets need the target from the month's
+//     assignment.
+//   - Monthly and weekly NEED targets need the target, or the target once
+//     per goal_day weekday in the month, from the month's assignment when
+//     goal_needs_whole_amount is true (set aside) and from carryover plus
+//     assignment when it is false (refill).
+//   - Balance targets need the target from carryover plus assignment.
+//   - By-date balance targets and yearly NEED targets accumulate: they
+//     need the carryover plus an even share of what is left over the
+//     months through the target date, from carryover plus assignment.
+//
+// Underfunded is what is needed less what is funded, so a negative
+// assignment raises it; overall funded is floored at zero. A target
+// snoozed in m asks for nothing that month.
 func evaluateGoal(t *target, m month, x cell) goal {
-	needed := t.amount
+	accumulated := x.carryover + x.budgeted
 	monthsLeft := 1
-	funded := x.budgeted
-	switch t.typ {
-	case "TB":
-		funded = x.carryover + x.budgeted
-	case "TBD":
-		funded = x.carryover + x.budgeted
+	needed, funded := t.amount, x.budgeted
+	setAside := t.needsWhole != nil && *t.needsWhole
+	switch {
+	case t.typ == "TB":
+		funded = accumulated
+	case t.typ == "TBD" || (t.typ == "NEED" && cadenceOf(t) == 13):
 		monthsLeft = monthsUntil(m, t.date)
-		needed = ceilDiv(max(0, t.amount-x.carryover), int64(monthsLeft)) + x.carryover
-	case "NEED":
-		if t.needsWhole == nil || !*t.needsWhole {
-			funded = x.carryover + x.budgeted
-		}
-		switch cadenceOf(t) {
-		case 2:
+		needed = x.carryover + ceilDiv(max(0, t.amount-x.carryover), int64(monthsLeft))
+		funded = accumulated
+	case t.typ == "NEED":
+		if cadenceOf(t) == 2 {
 			day := 0
 			if t.day != nil {
 				day = *t.day
 			}
 			needed = t.amount * int64(weekdaysIn(m, time.Weekday(day)))
-		case 13:
-			monthsLeft = monthsUntil(m, t.date)
-			needed = ceilDiv(max(0, t.amount-x.carryover), int64(monthsLeft)) + x.carryover
 		}
-	}
-	g := goal{overallFunded: max(0, funded)}
-	g.underfunded = max(0, needed-g.overallFunded)
-	if t.snoozedAt != nil && monthOfTime(t.snoozedAt.UTC()) == m {
-		g.underfunded = 0
+		if !setAside {
+			funded = accumulated
+		}
 	}
 	whole := t.amount
 	if t.typ == "NEED" && cadenceOf(t) == 2 {
 		whole = needed
 	}
+	g := goal{overallFunded: max(0, funded), underfunded: max(0, needed-funded)}
+	if t.snoozedAt != nil && monthOfTime(t.snoozedAt.UTC()) == m {
+		g.underfunded = 0
+	}
 	g.overallLeft = max(0, whole-g.overallFunded)
+	g.percentComplete = 100
 	if whole > 0 {
 		g.percentComplete = int(min(100, g.overallFunded*100/whole))
-	} else {
-		g.percentComplete = 100
 	}
 	if t.typ != "TB" {
 		g.monthsToBudget = ptr(monthsLeft)

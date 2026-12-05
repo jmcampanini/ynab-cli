@@ -14,7 +14,7 @@ var onBudgetTypes = map[string]bool{"checking": true, "savings": true, "cash": t
 // credit card, a payment category.
 func (st *store) addAccount(p *plan, name, typ string, balance int64, date string) *account {
 	a := &account{id: st.newID(kindAccount), name: name, typ: typ, onBudget: onBudgetTypes[typ]}
-	transferPayee := &payee{id: st.newID(kindPayee), name: transferPayeePrefix + name, transferAccountID: ptr(a.id)}
+	transferPayee := &payee{id: st.newID(kindPayee), name: transferPayeePrefix + name, transferAccountID: ptr(a.id), categorization: "none"}
 	a.transferPayeeID = transferPayee.id
 	p.accounts = append(p.accounts, a)
 	p.payees = append(p.payees, transferPayee)
@@ -37,7 +37,7 @@ func (st *store) addAccount(p *plan, name, typ string, balance int64, date strin
 }
 
 func (st *store) addPayee(p *plan, name string) *payee {
-	py := &payee{id: st.newID(kindPayee), name: name}
+	py := &payee{id: st.newID(kindPayee), name: name, categorization: "history"}
 	p.payees = append(p.payees, py)
 	return py
 }

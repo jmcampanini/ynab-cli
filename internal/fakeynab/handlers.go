@@ -46,8 +46,8 @@ func (v *view) planDetail(changed func(string) bool) wirePlanDetail {
 	d := wirePlanDetail{
 		wirePlanSummary: v.planSummary(true),
 		Accounts:        []wireAccount{}, Payees: []wirePayee{}, PayeeLocations: []struct{}{},
-		CategoryGroups: []wireCategoryGroup{}, Categories: []wireCategory{}, Months: []wireMonthDetail{},
-		Transactions: []wireTransactionBase{}, Subtransactions: []wireSubtransaction{},
+		CategoryGroups: []wireCategoryGroup{}, Categories: []wireCategoryBase{}, Months: []wireMonthDetailBase{},
+		Transactions: []wireTransactionSummaryBase{}, Subtransactions: []wireSubtransactionBase{},
 		ScheduledTransactions: []wireScheduled{}, ScheduledSubtransactions: []wireScheduledSub{},
 	}
 	for _, a := range v.p.accounts {
@@ -67,22 +67,22 @@ func (v *view) planDetail(changed func(string) bool) wirePlanDetail {
 		}
 		for _, c := range g.categories {
 			if keep(categoryKey(c.id), c.deleted) {
-				d.Categories = append(d.Categories, v.category(c, g, current))
+				d.Categories = append(d.Categories, v.categoryBase(c, g, current))
 			}
 		}
 	}
 	for _, m := range v.p.months() {
 		if keep(monthKey(v.p.id, m), false) {
-			d.Months = append(d.Months, v.monthDetail(m))
+			d.Months = append(d.Months, v.monthDetailBase(m))
 		}
 	}
 	for _, tx := range sortedTransactions(v.p.transactions) {
 		if !keep(transactionKey(tx.id), tx.deleted) {
 			continue
 		}
-		d.Transactions = append(d.Transactions, v.transactionBase(tx))
+		d.Transactions = append(d.Transactions, v.transactionSummaryBase(tx))
 		for _, sub := range tx.subs {
-			d.Subtransactions = append(d.Subtransactions, v.subtransaction(tx, sub))
+			d.Subtransactions = append(d.Subtransactions, v.subtransactionBase(tx, sub))
 		}
 	}
 	for _, st := range v.p.scheduled {
@@ -432,8 +432,10 @@ func updatePayee(c *call) (response, *apiError) {
 	}
 	var body struct {
 		Payee *struct {
-			Hidden opt[bool]   `json:"hidden"`
-			Name   opt[string] `json:"name"`
+			Categorization    opt[string] `json:"categorization"`
+			DefaultCategoryID opt[string] `json:"default_category_id"`
+			Hidden            opt[bool]   `json:"hidden"`
+			Name              opt[string] `json:"name"`
 		} `json:"payee"`
 	}
 	if err := decodeBody(c.body, &body); err != nil {
@@ -446,16 +448,65 @@ func updatePayee(c *call) (response, *apiError) {
 	if py.transferAccountID != nil && (in.Name.set || in.Hidden.set) {
 		return response{}, badRequest("Transfer payees cannot be renamed or hidden")
 	}
-	if in.Name.set {
+	if in.Name.set && (in.Name.null || in.Name.v != py.name) {
 		if err := validPayeeName(c.plan, in.Name.v, py); err != nil {
 			return response{}, err
 		}
 		py.name = in.Name.v
 	}
-	if in.Hidden.has() {
+	if in.Hidden.set {
+		if in.Hidden.null {
+			return response{}, badRequest("payee.hidden must be true or false")
+		}
 		py.hidden = in.Hidden.v
 	}
+	if err := c.categorizePayee(py, in.Categorization, in.DefaultCategoryID); err != nil {
+		return response{}, err
+	}
 	return ok(func() any { return map[string]any{"payee": c.fresh().payee(py), "server_knowledge": c.knowledge()} }), nil
+}
+
+// categorizePayee applies categorization and default_category_id as the
+// spec's SavePayee describes them: default_category_id is used only with
+// fixed, is required for fixed unless the payee already has one, and must
+// be ready to assign or a visible category that is not a credit card
+// payment category. Leaving fixed clears it. Neither field changes how
+// the fake categorizes new transactions.
+func (c *call) categorizePayee(py *payee, categorization, defaultCategory opt[string]) *apiError {
+	next := py.categorization
+	if categorization.set {
+		switch {
+		case categorization.null:
+			return badRequest("payee.categorization must be history, fixed, or none")
+		case categorization.v != "history" && categorization.v != "fixed" && categorization.v != "none":
+			return badRequest("payee.categorization must be history, fixed, or none, got %q", categorization.v)
+		}
+		next = categorization.v
+	}
+	chosen := py.defaultCategoryID
+	if defaultCategory.set {
+		if next != "fixed" {
+			return badRequest("payee.default_category_id is only used when categorization is fixed")
+		}
+		chosen = nil
+		if defaultCategory.has() {
+			cat, g := c.plan.category(defaultCategory.v)
+			switch {
+			case cat == nil:
+				return badRequest("payee.default_category_id %s does not exist", defaultCategory.v)
+			case cat != c.plan.readyToAssign() && (cat.internal || cat.hidden || g.hidden || cat.creditCardAccountID != ""):
+				return badRequest("payee.default_category_id must be ready to assign or a visible category that is not a credit card payment category")
+			}
+			chosen = ptr(cat.id)
+		}
+	}
+	if next != "fixed" {
+		chosen = nil
+	} else if chosen == nil {
+		return badRequest("payee.default_category_id is required when categorization is fixed")
+	}
+	py.categorization, py.defaultCategoryID = next, chosen
+	return nil
 }
 
 func getScheduledTransactions(c *call) (response, *apiError) {
