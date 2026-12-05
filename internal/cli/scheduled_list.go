@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/jmcampanini/ynab-cli/internal/selection"
@@ -87,4 +88,12 @@ lines as compact JSON in the subtransactions cell.
 	}
 	output.bindRead(command, true)
 	return command
+}
+
+var scheduledListTool = mcpTool{
+	description: `List the plan's scheduled transactions in the API's order, with next date, frequency, account, payee, category, memo, and amount; a split carries its lines.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[scheduledRecord](),
+	recordDoc:   "Scheduled transaction",
+	brief:       []string{"account_id", "payee_id", "category_id", "transfer_account_id", "subtransactions.payee_id", "subtransactions.category_id", "subtransactions.transfer_account_id"},
 }

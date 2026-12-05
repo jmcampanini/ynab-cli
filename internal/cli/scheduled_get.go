@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/jmcampanini/ynab-cli/internal/selection"
@@ -74,4 +75,12 @@ one object.
 	}
 	output.bindRead(command, false)
 	return command
+}
+
+var scheduledGetTool = mcpTool{
+	description: `Return one scheduled transaction with every field, including a split's lines.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[scheduledRecord](),
+	recordDoc:   "Scheduled transaction",
+	operands:    []mcpOperand{{name: "id", description: "The scheduled transaction's ID"}},
 }

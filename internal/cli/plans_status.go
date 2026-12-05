@@ -193,7 +193,7 @@ anything needs attention.
 }
 
 var plansStatusTool = mcpTool{
-	description: `Summarize what needs attention in one month, the current month unless month says otherwise: ready to assign, age of money, each overspent category with how far below zero it is, each target that still needs money with how much, how many transactions await approval or a category, and the open accounts whose bank import is in error. Start here to orient. Overspent and underfunded leave out hidden categories; the uncategorized count leaves out tracking-account transactions and transfers between plan accounts, and the approval and category counts and import errors describe the plan now, whatever the month. Returns one record. Follow up with months_fund for the underfunded categories, categories_get for one category, or transactions_list with unapproved or uncategorized.`,
+	description: `Summarize what needs attention in a month: ready to assign, age of money, each overspent category and how far below zero, each target still needing money and how much, how many transactions await approval or a category, and open accounts whose bank import is in error. Start here. Hidden categories are left out; the uncategorized count leaves out tracking accounts and transfers between plan accounts; the counts and import errors describe the plan now, whatever the month. Returns one record. Follow up with months_fund for underfunded targets, transactions_review for what needs approval or a category, and reports_funding or categories_list for every category.`,
 	effect:      mcpReads,
 	record:      reflect.TypeFor[statusRecord](),
 	recordDoc:   "Status",

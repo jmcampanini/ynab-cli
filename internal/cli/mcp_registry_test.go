@@ -1,19 +1,24 @@
 package cli
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/spf13/cobra"
 )
 
 // TestEveryLeafCommandHasAnMCPEntry keeps the registry complete: every
-// runnable leaf is exposed, excluded with a reason, or pending, and the
-// registry names nothing that is not a leaf.
+// runnable leaf is exposed or excluded with a reason, and the registry
+// names nothing that is not a leaf.
 func TestEveryLeafCommandHasAnMCPEntry(t *testing.T) {
 	var leaves []string
 	var walk func(*cobra.Command)
@@ -31,7 +36,7 @@ func TestEveryLeafCommandHasAnMCPEntry(t *testing.T) {
 	for _, leaf := range leaves {
 		entry, ok := mcpRegistry[leaf]
 		if !ok {
-			t.Errorf("%q has no MCP registry entry; expose, exclude, or mark it pending", leaf)
+			t.Errorf("%q has no MCP registry entry; expose it or exclude it with a reason", leaf)
 		}
 		if excluded, ok := entry.(mcpExcluded); ok && excluded.reason == "" {
 			t.Errorf("%q is excluded without a reason", leaf)
@@ -134,5 +139,71 @@ func TestExposedToolsAgreeWithTheirCommands(t *testing.T) {
 				t.Errorf("the command accepts %d operands, more than the metadata names", len(operands)+1)
 			}
 		})
+	}
+}
+
+// TestPiConfigHidesExactlyTheWriteTools runs 'ynab mcp --pi-config'
+// without a token or a reachable API and checks the pi configuration it
+// prints: the --listen address, codemode exposure, the recommended tools
+// direct, and every tool whose readOnlyHint is false hidden, no more.
+func TestPiConfigHidesExactlyTheWriteTools(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "missing"))
+	t.Setenv("YNAB_TOKEN", "")
+	deps := dependencies{
+		baseURL:    "http://127.0.0.1:1/v1",
+		isTerminal: func(io.Writer) bool { return false },
+		lookupEnv:  func(string) string { return "" },
+		now:        time.Now,
+	}
+	root := newRoot(deps)
+	var stdout bytes.Buffer
+	root.SetArgs([]string{"mcp", "--pi-config", "--listen", "127.0.0.1:9999"})
+	root.SetOut(&stdout)
+	root.SetErr(io.Discard)
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Servers map[string]struct {
+			URL          string            `json:"url"`
+			Exposure     string            `json:"exposure"`
+			ToolExposure map[string]string `json:"toolExposure"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &config); err != nil {
+		t.Fatalf("--pi-config printed no JSON: %v\n%s", err, stdout.String())
+	}
+	server, ok := config.Servers["ynab"]
+	if !ok || server.URL != "http://127.0.0.1:9999/mcp" || server.Exposure != "codemode" {
+		t.Fatalf("server = %+v, want url http://127.0.0.1:9999/mcp with codemode exposure", server)
+	}
+
+	specs, err := mcpSpecs(deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var writes, hidden, direct []string
+	for _, spec := range specs {
+		if !spec.tool.Annotations.ReadOnlyHint {
+			writes = append(writes, spec.tool.Name)
+		}
+	}
+	for name, exposure := range server.ToolExposure {
+		switch exposure {
+		case "hidden":
+			hidden = append(hidden, name)
+		case "direct":
+			direct = append(direct, name)
+		default:
+			t.Errorf("%s has exposure %q", name, exposure)
+		}
+	}
+	slices.Sort(hidden)
+	if !slices.Equal(hidden, writes) {
+		t.Errorf("hidden = %v\nthe tools that write are %v", hidden, writes)
+	}
+	slices.Sort(direct)
+	if want := []string{"categories_list", "plans_status", "transactions_list"}; !slices.Equal(direct, want) {
+		t.Errorf("direct = %v, want %v", direct, want)
 	}
 }

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"reflect"
+
 	"github.com/spf13/cobra"
 )
 
@@ -27,4 +29,15 @@ then one bulk update per 100 transactions.
 	}
 	options.bind(command)
 	return command
+}
+
+var transactionsUnclearTool = mcpTool{
+	description: `Mark transactions uncleared and return them as stored. A reconciled one is refused unless force is set, since changing it undoes the reconciliation.`,
+	effect:      mcpSets,
+	record:      reflect.TypeFor[writeRecord](),
+	recordDoc:   "Transaction",
+	operands:    []mcpOperand{{name: "ids", many: true, description: "IDs of the transactions to mark uncleared"}},
+	args: map[string]mcpArg{
+		"force": {description: "Change reconciled transactions too"},
+	},
 }

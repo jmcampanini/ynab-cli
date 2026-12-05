@@ -188,18 +188,18 @@ func (s *writeSession) knownPayee(id string) bool {
 }
 
 var transactionsCreateTool = mcpTool{
-	description: `Record one transaction in an account and return it as stored. amount is in currency units with outflows negative, so a 12.50 purchase is -12.5. payee takes an existing payee's ID or name; a name that matches no payee creates one. To move money between accounts, use transfer_to instead of payee; category is then refused when both accounts are plan accounts. For a split, give splits instead of category; their amounts must sum to amount, and the API cannot change a split's lines later. A new transaction is uncleared and unapproved unless cleared or approved say otherwise. The API rejects future dates.`,
+	description: `Record one transaction and return it as stored. amount is in currency units, outflows negative, so a 12.50 purchase is -12.5. A payee name that matches nothing creates the payee. To move money between accounts, give transfer_to instead of payee; category is then refused between two plan accounts. For a split, give splits instead of category; they must sum to amount, and the API cannot change a split's lines later. A new transaction is uncleared and unapproved unless cleared or approved say otherwise. Future dates are refused.`,
 	effect:      mcpCreates,
 	record:      reflect.TypeFor[writeRecord](),
 	recordDoc:   "Transaction",
 	args: map[string]mcpArg{
 		"amount":    {value: amountValue{}, description: "Amount in currency units, outflows negative"},
-		"category":  {description: `Category ID, exact name, or "Group: Name"; credit card payment categories are refused, since a card payment is a transfer. Cannot be combined with splits`},
+		"category":  {description: `Category ID, exact name, or "Group: Name"; credit card payment categories are refused, since a card payment is a transfer. Not with splits`},
 		"memo":      {description: "Memo text"},
 		"approved":  {value: boolValue{}, description: "Whether the transaction is approved; false, awaiting approval, by default"},
 		"flag":      {description: "Flag color"},
 		"import-id": {value: textValue{maxLength: maxImportIDLength}, description: "Import ID, at most 36 characters. Give one to retry safely after an uncertain result: a repeat is refused and names the transaction that has it"},
-		"split":     {name: "splits", value: splitLinesValue{}, description: "The lines of a split transaction, two or more, which must sum to amount. Cannot be combined with category"},
+		"split":     {name: "splits", value: splitLinesValue{}, description: "The lines of a split transaction, two or more, which must sum to amount. Not with category"},
 	},
 }
 

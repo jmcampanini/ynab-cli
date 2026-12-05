@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -117,19 +118,28 @@ the update. The API cannot delete or hide a category.
 }
 
 var categoriesUpdateTool = mcpTool{
-	description: `Change a category's name, note, group, or target, and return it as stored with the current month's amounts. Give the category and at least one field; fields not given keep their values. target_amount alone on a category without a target creates a monthly plan-your-spending target. Credit card payment categories accept only target_amount. The API cannot delete or hide a category. To change how much is assigned this month, use months_fund.`,
+	description: `Change a category's name, note, group, or target, and return it as stored. Fields not given keep their values. target_amount alone on a category without a target makes a monthly plan-your-spending target. Credit card payment categories accept only target_amount. To change what is assigned in a month, use months_assign, months_move, or months_fund.`,
 	effect:      mcpSets,
 	record:      reflect.TypeFor[categoryview.WriteRecord](),
 	recordDoc:   "Category",
 	operands:    []mcpOperand{{name: "category", description: `Category ID, exact name, or "Group: Name", matched ignoring case; internal categories are refused`}},
-	args: map[string]mcpArg{
-		"name":               {description: "New name; a name another category of the group has, ignoring case, is refused"},
-		"note":               {description: "Note text; an empty string clears it"},
-		"group":              {description: "Move the category to this group, by ID or exact name"},
+	args: targetArgs(map[string]mcpArg{
+		"name":      {description: "New name; a name another category of the group has, ignoring case, is refused"},
+		"note":      {description: "Note text; an empty string clears it"},
+		"group":     {description: "Move the category to this group, by ID or exact name"},
+		"no-target": {description: "Remove the target"},
+	}),
+}
+
+// targetArgs are the target arguments categories_create and
+// categories_update share, with the tool's own arguments added.
+func targetArgs(own map[string]mcpArg) map[string]mcpArg {
+	args := map[string]mcpArg{
 		"target":             {name: "target_amount", value: amountValue{positive: true}, description: "Target amount in currency units, greater than zero"},
-		"target-date":        {description: "Target due date, YYYY-MM-DD or YYYY-MM; keeps the target's type and frequency"},
-		"target-frequency":   {description: "Make the target a plan-your-spending target that repeats monthly, weekly, or yearly, replacing any existing one; requires target_amount"},
+		"target-date":        {description: "Target due date, YYYY-MM-DD or YYYY-MM; alone it keeps the target's type and frequency"},
+		"target-frequency":   {description: "Make a plan-your-spending target that repeats monthly, weekly, or yearly, replacing any existing one, for target_amount or the current target's amount. Monthly may take target_date, weekly may not, and yearly requires it"},
 		"needs-whole-amount": {value: boolValue{}, description: "For plan-your-spending targets: true sets aside the full amount each period, false refills up to it"},
-		"no-target":          {description: "Remove the target"},
-	},
+	}
+	maps.Copy(args, own)
+	return args
 }

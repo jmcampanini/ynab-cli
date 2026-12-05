@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/input"
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -65,4 +66,15 @@ cannot merge them.
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "Print the payee as it would be without renaming it")
 	command.ValidArgsFunction = firstOperand(a.completePayees())
 	return command
+}
+
+var payeesRenameTool = mcpTool{
+	description: `Rename a payee and return it as stored. Transfer payees are refused, as is a name another payee has. Renaming does not merge payees.`,
+	effect:      mcpSets,
+	record:      reflect.TypeFor[payeeWriteRecord](),
+	recordDoc:   "Payee",
+	operands: []mcpOperand{
+		{name: "payee", description: "Payee ID or exact name, matched ignoring case"},
+		{name: "name", value: textValue{maxLength: 500}, description: "The payee's new name"},
+	},
 }

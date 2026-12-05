@@ -12,15 +12,17 @@ import (
 // compiledTool compiles the exposed tool for a command path.
 func compiledTool(t *testing.T, path string) mcpSpec {
 	t.Helper()
-	cmd, _, err := newRoot(defaultDependencies()).Find(strings.Fields(path))
+	specs, err := mcpSpecs(defaultDependencies())
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec, err := newMCPSpec(cmd, mcpRegistry[path].(mcpExposed).tool)
-	if err != nil {
-		t.Fatal(err)
+	for _, spec := range specs {
+		if strings.Join(spec.path, " ") == path {
+			return spec
+		}
 	}
-	return spec
+	t.Fatalf("%q is not an exposed tool", path)
+	return mcpSpec{}
 }
 
 // inputJSON is the tool's input schema as a client receives it.
@@ -63,8 +65,8 @@ func TestInputSchemasCarryTheCommandsRules(t *testing.T) {
 				"cleared":     {types: "string", enum: []any{"uncleared", "cleared", "reconciled"}},
 				"flag":        {types: "string", enum: []any{"red", "orange", "yellow", "green", "blue", "purple", "none"}},
 				"approved":    {types: "boolean"},
-				"payee":       {types: "string", description: "Cannot be combined with transfer_to."},
-				"transfer_to": {types: "string", description: "Cannot be combined with payee."},
+				"payee":       {types: "string", description: "Not with transfer_to."},
+				"transfer_to": {types: "string", description: "Not with payee."},
 				"splits":      {types: "array"},
 				"dry_run":     {types: "boolean"},
 			},
@@ -73,9 +75,9 @@ func TestInputSchemasCarryTheCommandsRules(t *testing.T) {
 		{
 			path: "transactions list",
 			properties: map[string]property{
-				"limit":      {types: "integer", defaultTo: 40.0, description: "Cannot be combined with all."},
-				"offset":     {types: "integer", defaultTo: 0.0},
-				"all":        {types: "boolean", description: "Cannot be combined with limit."},
+				"limit":      {types: "integer", defaultTo: 40.0, description: "Not with all."},
+				"offset":     {types: "integer"},
+				"all":        {types: "boolean", description: "Not with limit."},
 				"min_amount": {types: "number"},
 				"max_amount": {types: "number"},
 				"month":      {types: "string"},
@@ -101,14 +103,14 @@ func TestInputSchemasCarryTheCommandsRules(t *testing.T) {
 			path: "reports spending",
 			properties: map[string]property{
 				"by":    {types: "string", enum: []any{"category", "payee"}, defaultTo: "category"},
-				"month": {types: "string", defaultTo: "current", description: "Cannot be combined with since or until."},
+				"month": {types: "string", defaultTo: "current", description: "Not with since or until."},
 			},
 		},
 		{
 			path:     "categories update",
 			required: []string{"category"},
 			properties: map[string]property{
-				"target_amount":      {types: "number", description: "Cannot be combined with no_target."},
+				"target_amount":      {types: "number", description: "Not with no_target."},
 				"target_frequency":   {types: "string", enum: []any{"monthly", "weekly", "yearly"}},
 				"needs_whole_amount": {types: "boolean"},
 			},

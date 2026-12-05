@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 
 	"github.com/jmcampanini/ynab-cli/internal/categoryview"
@@ -194,4 +195,14 @@ Future-refill warnings include categories omitted by --underfunded.
 	bindMonthFlag(command, &monthText)
 	command.Flags().BoolVar(&underfundedOnly, "underfunded", false, "Only targets still needing money")
 	return command
+}
+
+var reportsFundingTool = mcpTool{
+	description: `List each category with a target for one month: the target in words and amount, assigned, activity, available, what it still needs (underfunded), percent complete, and months left. underfunded keeps only targets still needing money. The summary counts and totals the underfunded targets either way; months_fund with all_underfunded assigns that total.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[fundingRecord](),
+	recordDoc:   "Funding report",
+	args: map[string]mcpArg{
+		"month": {description: "Month to report: current, YYYY-MM, or YYYY-MM-01"},
+	},
 }

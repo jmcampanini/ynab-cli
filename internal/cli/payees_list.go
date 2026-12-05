@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/jmcampanini/ynab-cli/internal/selection"
@@ -103,4 +104,12 @@ func usedPayees(transactions []ynab.Transaction) map[string]bool {
 		}
 	}
 	return used
+}
+
+var payeesListTool = mcpTool{
+	description: `List the plan's payees in the API's order; a transfer payee names its account. unused keeps payees no transaction or split line references.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[payeeRecord](),
+	recordDoc:   "Payee",
+	brief:       []string{"transfer_account_id"},
 }

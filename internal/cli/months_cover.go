@@ -2,8 +2,9 @@ package cli
 
 import (
 	"fmt"
-	"github.com/jmcampanini/ynab-cli/internal/categoryview"
 	"reflect"
+
+	"github.com/jmcampanini/ynab-cli/internal/categoryview"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/spf13/cobra"

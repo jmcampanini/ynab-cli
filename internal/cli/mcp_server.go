@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jmcampanini/ynab-cli/internal/config"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -124,31 +123,24 @@ func mcpInstructions(plan ynab.Plan) string {
 	if plan.CurrencyFormat != nil {
 		currency = ", " + plan.CurrencyFormat.ISOCode
 	}
-	return fmt.Sprintf(`YNAB tools for the plan %q%s: see what needs attention, read the register and categories, approve and record transactions, assign money to categories, and report spending.
+	return fmt.Sprintf(`YNAB tools for the plan %q%s: see what needs attention, search the register, record and change transactions, move money between categories, and report spending.
 
-Every tool works on this plan (ID %s) and takes no plan argument.
-
-Start with plans_status: it names each overspent category and each target that still needs money. categories_list, category_groups_list, and accounts_list list what the plan has, so names never need guessing.
+Every tool works on this plan (ID %s) and takes no plan argument. Start with plans_status; categories_list, accounts_list, and payees_list give exact names.
 
 Conventions:
-- Amounts are decimal currency units; outflows are negative and inflows positive.
-- Accounts, categories, and payees are named by ID or exact name, matched ignoring case. A category may also be "Group: Name". A name that matches nothing fails and lists the closest names.
+- Amounts are decimal currency units; outflows are negative.
+- Accounts, categories, and payees are named by ID or exact name, ignoring case; a category may also be "Group: Name". A name that matches nothing fails and lists the closest names, except a payee name given to transactions_create or transactions_update, which creates the payee.
 - Dates are YYYY-MM-DD, today, or yesterday. Months are YYYY-MM, YYYY-MM-01, or current, the calendar month in UTC.
-- Write tools apply at once and cannot be undone. Every write tool takes dry_run, which returns the records as the write would leave them, marked dry_run, and changes nothing. A preview leaves out target progress only the API computes, and a notice says so. Annotations say which tools only read.
+- Writes apply at once and cannot be undone. dry_run returns the records a write would leave, marked dry_run, and changes nothing.
 
-Results:
-- structuredContent holds summary, details, hasMore, nextOffset, notices, and records, as each tool's outputSchema describes; the text content is the same object as JSON.
-- summary is the command's closing line; details carries its numbers, such as a report's totals or the balances a money move changed.
-- Collection tools return at most limit records (default %d). When hasMore is true, call again with offset set to nextOffset, or narrow the filters.
-- The text content stays under %d bytes. When records do not fit, it keeps the first ones and says how to reach the rest: nextOffset for a collection, omittedIds for a write. structuredContent always has every record.
-- notices carry warnings such as [future-refill-funding]; read each one.
+Results: summary, details (the summary's numbers), matched and returned counts, hasMore, nextOffset, notices, and records, as each outputSchema describes. Read every notice. When hasMore is true, call again with offset set to nextOffset. The text content is the same object as JSON, kept under %d bytes; when it leaves records or entries out, a notice says how to reach them.
 
-Errors are results with isError set, and their text starts with a category:
-- %s: the arguments do not fit the tool's schema or rules; fix them and call again. Nothing was sent.
-- %s: the request was understood but refused, such as a name that matches nothing, an invalid date or amount, or a write its checks stopped; the message says what changed (usually nothing) and what to do instead.
-- %s: the YNAB API failed, refused the request, or could not be reached; the message says whether to retry, and rate limits say to wait.
-A write that fails partway lists what it applied before the failure.`,
-		plan.Name, currency, plan.ID, config.DefaultMCPRecordLimit, mcpTextBudget, errInvalidArguments, errRejected, errAPI)
+Errors set isError, and their text starts with a category:
+- %s: fix the arguments and call again; nothing was sent.
+- %s: the request was refused, such as a name that matches nothing or a write its checks stopped; the message says what changed (usually nothing) and what to do instead.
+- %s: the YNAB API failed or refused the request; the message says whether to retry.
+A write that fails partway lists what it applied and the tool calls that reverse it.`,
+		plan.Name, currency, plan.ID, mcpTextBudget, errInvalidArguments, errRejected, errAPI)
 }
 
 // mcpHandler serves the MCP endpoint statelessly: every POST carries one

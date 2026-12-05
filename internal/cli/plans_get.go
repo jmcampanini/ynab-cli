@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"reflect"
 	"time"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -54,4 +55,11 @@ One request to the plans endpoint. --jsonl prints one object.
 	}
 	output.bindRead(command, false)
 	return command
+}
+
+var plansGetTool = mcpTool{
+	description: `Return the server's plan: name, ID, first and last month, last modification, currency, and date format.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[planRecord](),
+	recordDoc:   "Plan",
 }

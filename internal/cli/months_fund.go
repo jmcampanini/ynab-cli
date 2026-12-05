@@ -154,16 +154,16 @@ func (ms *monthSession) fundingCategories(queries []string) ([]monthCategory, er
 }
 
 var monthsFundTool = mcpTool{
-	description: `Assign each category what its target still needs this month, its underfunded amount, and return the changed rows as stored with the total in the summary. Name the categories, or set all_underfunded for every visible category whose target needs money; give one or the other. A named category without a target fails, and one whose target needs nothing is skipped. The money comes from ready to assign, or from the category named in from. When the source has less available than the total, the call changes nothing and fails; fund fewer categories or choose another source, since force takes the money anyway and leaves the source negative. details gives the source's balance before and after and each category's assigned amount before and after. Writes go one category at a time and are not atomic: if one fails, the error lists what was applied. Read notices for [future-refill-funding] warnings.`,
+	description: `Assign each category what its target still needs this month (its underfunded amount) and return the changed rows as stored. Name the categories, or set all_underfunded for every visible category whose target needs money. A named category without a target fails; one that needs nothing is skipped. The money comes from ready to assign or from. When the source has less than the total, nothing changes and the call fails, unless force takes it anyway and leaves the source negative. details gives the source's balance and each category's assigned amount, before and after. Writes go one category at a time; if one fails, the error lists what was applied and how to reverse it.`,
 	effect:      mcpAdjusts,
 	record:      reflect.TypeFor[categoryview.WriteRecord](),
 	recordDoc:   "Category",
 	details:     reflect.TypeFor[monthWriteDetails](),
-	operands:    []mcpOperand{{name: "categories", many: true, optional: true, description: `Categories to fund, each an ID, exact name, or "Group: Name". Cannot be combined with all_underfunded`}},
+	operands:    []mcpOperand{{name: "categories", many: true, optional: true, description: `Categories to fund, each an ID, exact name, or "Group: Name". Not with all_underfunded`}},
 	args: map[string]mcpArg{
 		"month":           {description: "Month to fund: current, YYYY-MM, or YYYY-MM-01"},
-		"all-underfunded": {value: switchValue{onlyTrue: true}, description: "Fund every visible category whose target needs money this month. Cannot be combined with categories"},
-		"from":            {description: `Take the total from this category, by ID, exact name, or "Group: Name", instead of ready to assign; ready-to-assign names ready to assign explicitly`},
-		"force":           {description: "Fund even when the source has less available than the total, leaving the source negative; prefer funding fewer categories or another source"},
+		"all-underfunded": {value: switchValue{onlyTrue: true}, description: "Fund every visible category whose target needs money this month. Not with categories"},
+		"from":            {description: `Source of the money: a category ID, exact name, or "Group: Name", or ready-to-assign, the default`},
+		"force":           {description: "Fund even when the source has less than the total, leaving it negative"},
 	},
 }

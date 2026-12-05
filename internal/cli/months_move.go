@@ -3,9 +3,10 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"github.com/jmcampanini/ynab-cli/internal/categoryview"
 	"reflect"
 	"strings"
+
+	"github.com/jmcampanini/ynab-cli/internal/categoryview"
 
 	"github.com/jmcampanini/ynab-cli/internal/input"
 	"github.com/jmcampanini/ynab-cli/internal/render"

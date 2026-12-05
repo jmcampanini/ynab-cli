@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
 	"github.com/spf13/cobra"
@@ -90,4 +91,23 @@ func (f *transactionFields) given(cmd *cobra.Command) bool {
 		}
 	}
 	return false
+}
+
+var transactionsUpdateTool = mcpTool{
+	description: `Apply the same field changes to each transaction named and return them as stored; fields not given keep their values. A payee name that matches nothing creates the payee.`,
+	effect:      mcpSets,
+	record:      reflect.TypeFor[writeRecord](),
+	recordDoc:   "Transaction",
+	operands:    []mcpOperand{{name: "ids", many: true, description: "IDs of the transactions to change"}},
+	args: map[string]mcpArg{
+		"account":     {description: "Move to this account: ID or exact name"},
+		"date":        {description: "YYYY-MM-DD, today, or yesterday"},
+		"amount":      {value: amountValue{}, description: "Amount in currency units, outflows negative"},
+		"payee":       {description: "Payee ID or name; a name that matches nothing creates the payee"},
+		"transfer-to": {description: "Make it a transfer to this account: ID or exact name"},
+		"category":    {description: `Category ID, exact name, or "Group: Name"`},
+		"memo":        {description: "Memo text; an empty string clears it"},
+		"approved":    {value: boolValue{}, description: "true marks approved, false unapproved"},
+		"flag":        {description: "Flag color, or none to remove the flag"},
+	},
 }

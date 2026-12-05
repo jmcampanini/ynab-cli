@@ -246,7 +246,7 @@ func (s mcpSpec) textCopy(result mcpResult, call mcpCall) string {
 			result = s.keepRecords(result, 1, call)
 		}
 	}
-	if text, ok := shortenArrays(result); ok || !(s.collection || s.bulk) {
+	if text, ok := shortenArrays(result); ok || !s.collection && !s.bulk {
 		return text
 	}
 	return compactJSON(s.keepRecords(result, 0, call))
@@ -410,7 +410,7 @@ var (
 	flagMention     = regexp.MustCompile(`--[a-z][a-z0-9-]*`)
 	// cliCommand matches a ynab command line in a message, such as each
 	// reversal a failed month write names, joined by " && ".
-	cliCommand = regexp.MustCompile(`ynab [a-z][^&;]*[^&;\s]`)
+	cliCommand = regexp.MustCompile(`ynab [a-z][^&;'"]*[^&;'"\s]`)
 )
 
 // argumentWords rewrites the flags a command's message names as this
@@ -425,9 +425,10 @@ func (s mcpSpec) argumentWords(message string) string {
 	var out strings.Builder
 	last := 0
 	for _, match := range flagMention.FindAllStringIndex(message, -1) {
+		// A flag of another tool's command reads as that tool's argument.
 		name, ok := names[message[match[0]:match[1]]]
 		if !ok {
-			continue
+			name = strings.ReplaceAll(strings.TrimPrefix(message[match[0]:match[1]], "--"), "-", "_")
 		}
 		out.WriteString(message[last:match[0]])
 		out.WriteString(name)

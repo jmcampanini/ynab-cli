@@ -93,6 +93,11 @@ var categoriesListTool = mcpTool{
 	effect:      mcpReads,
 	record:      reflect.TypeFor[categoryview.Record](),
 	recordDoc:   "Category",
+	brief: []string{
+		"group_id", "target.cadence", "target.cadence_frequency", "target.day", "target.needs_whole_amount",
+		"target.created_month", "target.months_to_assign", "target.overall_funded", "target.overall_left",
+		"target.percent_complete", "target.snoozed_at",
+	},
 	args: map[string]mcpArg{
 		"month": {description: "Month whose amounts to return: current, YYYY-MM, or YYYY-MM-01"},
 	},

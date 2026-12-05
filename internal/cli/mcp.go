@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -18,12 +19,13 @@ import (
 
 func newMCP(a *app) *cobra.Command {
 	var listen string
+	var piConfig bool
 	command := &cobra.Command{
 		Use: "mcp", Short: "Serve the plan to agents as MCP tools over HTTP",
 		Long: `Serve the configured plan to AI agents as Model Context Protocol (MCP)
 tools. Each tool runs the command it is named for, in process, and
 returns that command's records, so transactions_list behaves as 'ynab
-transactions list' does. The tools:
+transactions list' does. The tools, with what each does to the plan:
 
 ` + mcpToolList() + `
 
@@ -50,7 +52,10 @@ openWorldHint) so a client can disable or confirm the writes.
 A tool returns its records with the command's summary line, the numbers
 behind it where the command reports them, and any warnings it wrote to
 stderr. A collection tool returns at most ` + fmt.Sprint(config.DefaultMCPRecordLimit) + ` records unless the call
-sets limit or all, with the offset of the next page. A result's text
+sets limit or all, with how many matched and the offset of the next
+page; limit 0 returns only the counts. Listing tools leave out the IDs
+beside names a record already gives and a transaction's import details;
+the get tools return every field. A result's text
 copy stays under ` + fmt.Sprint(mcpTextBudget) + ` bytes: past that it keeps the records that fit
 and names how to reach the rest, while the structured result keeps every
 record. A failed call returns an error result naming its category. The
@@ -61,13 +66,32 @@ Once listening, the server writes "serving plan NAME on URL" to stderr,
 then one line per tool call: the tool, the protocol revision, ok or the
 error category, and the duration. It runs until interrupted, then exits 0.
 
+Tool exposure: declaring all ` + fmt.Sprint(len(mcpExposedPaths())) + ` tools to a model sends their
+schemas with every request, which costs more than most sessions use.
+Let the agent find tools when it needs them, through pi's codemode or
+deferred exposure or another client's tool search, and declare directly
+only ` + strings.Join(mcpDirectTools, ", ") + `, which most
+sessions start with. --pi-config prints, without connecting, a pi
+mcp.json that does this for the --listen address and hides every tool
+that writes, for an agent that should only read; delete its hidden
+entries to allow writes. Run 'pi mcp list' to check it.
+
 ` + configHelp + "\n\n" + planHelp,
 		Example: `  ynab mcp
-  ynab mcp --listen 127.0.0.1:9000 --plan Household`,
+  ynab mcp --listen 127.0.0.1:9000 --plan Household
+  ynab mcp --pi-config`,
 		Args: cobra.NoArgs,
 		RunE: run(func(cmd *cobra.Command, _ []string) error {
 			if listen == "" {
 				return errors.New("--listen needs an address such as 127.0.0.1:8765")
+			}
+			if piConfig {
+				text, err := mcpPiConfig(listen)
+				if err != nil {
+					return err
+				}
+				_, err = cmd.OutOrStdout().Write(text)
+				return err
 			}
 			loaded, client, err := a.connect(cmd)
 			if err != nil {
@@ -95,6 +119,7 @@ error category, and the duration. It runs until interrupted, then exits 0.
 	}
 	command.Flags().StringVar(&listen, "listen", "", "Address to listen on, host:port")
 	useCommandDefault(command.Flags().Lookup("listen"))
+	command.Flags().BoolVar(&piConfig, "pi-config", false, "Print a pi mcp.json for the server that hides write tools")
 	return command
 }
 
@@ -117,14 +142,57 @@ func serve(ctx context.Context, server *http.Server, listener net.Listener) erro
 	}
 }
 
-// mcpToolList is the help's list of tools and the commands they run,
-// drawn from the registry so it cannot drift from what the server serves.
-func mcpToolList() string {
-	var lines []string
+// mcpDirectTools are the tools worth declaring to a model directly: the
+// ones most sessions start with. Every other tool is found when needed.
+var mcpDirectTools = []string{"plans_status", "categories_list", "transactions_list"}
+
+// mcpExposedPaths are the command paths the server exposes, in order.
+func mcpExposedPaths() []string {
+	var paths []string
 	for _, path := range slices.Sorted(maps.Keys(mcpRegistry)) {
 		if _, ok := mcpRegistry[path].(mcpExposed); ok {
-			lines = append(lines, fmt.Sprintf("  %-22s ynab %s", mcpToolName(path), path))
+			paths = append(paths, path)
 		}
 	}
+	return paths
+}
+
+// mcpToolList is the help's list of tools, what each does to the plan,
+// and the commands they run, drawn from the registry so it cannot drift
+// from what the server serves.
+func mcpToolList() string {
+	var lines []string
+	for _, path := range mcpExposedPaths() {
+		effect := mcpRegistry[path].(mcpExposed).tool.effect
+		lines = append(lines, fmt.Sprintf("  %-23s %-7s ynab %s", mcpToolName(path), effect, path))
+	}
 	return strings.Join(lines, "\n")
+}
+
+// mcpPiConfig is a pi mcp.json that reaches the server at listen through
+// codemode, declares mcpDirectTools directly, and hides every tool that
+// writes.
+func mcpPiConfig(listen string) ([]byte, error) {
+	exposure := map[string]string{}
+	for _, name := range mcpDirectTools {
+		exposure[name] = "direct"
+	}
+	for _, path := range mcpExposedPaths() {
+		if mcpRegistry[path].(mcpExposed).tool.effect != mcpReads {
+			exposure[mcpToolName(path)] = "hidden"
+		}
+	}
+	config := map[string]any{
+		"$schema": "https://pi.dev/schemas/mcp.schema.json",
+		"mcpServers": map[string]any{
+			"ynab": map[string]any{
+				"url":          "http://" + listen + mcpEndpoint,
+				"description":  "Read the YNAB plan: what needs attention, the register, categories, and reports",
+				"exposure":     "codemode",
+				"toolExposure": exposure,
+			},
+		},
+	}
+	text, err := json.MarshalIndent(config, "", "  ")
+	return append(text, '\n'), err
 }

@@ -108,4 +108,5 @@ var accountsListTool = mcpTool{
 	effect:      mcpReads,
 	record:      reflect.TypeFor[accountRecord](),
 	recordDoc:   "Account",
+	brief:       []string{"transfer_payee_id"},
 }

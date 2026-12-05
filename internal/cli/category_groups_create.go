@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/input"
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -55,4 +56,12 @@ delete or hide a group afterwards.
 	output.bind(command, false)
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "Print what would be created without creating it")
 	return command
+}
+
+var categoryGroupsCreateTool = mcpTool{
+	description: `Create a category group and return it as stored. A name another group has, ignoring case, is refused. The API cannot delete or hide a group afterwards.`,
+	effect:      mcpCreates,
+	record:      reflect.TypeFor[categoryGroupWriteRecord](),
+	recordDoc:   "Category group",
+	operands:    []mcpOperand{{name: "name", value: textValue{maxLength: 50}, description: "The new group's name"}},
 }

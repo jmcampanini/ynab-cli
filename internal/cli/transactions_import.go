@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/spf13/cobra"
@@ -66,4 +67,11 @@ prints nothing with --jsonl.
 	output.bind(command, false)
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "Print the summary line without importing")
 	return command
+}
+
+var transactionsImportTool = mcpTool{
+	description: `Ask YNAB to import from every account linked to a bank, as the app's import button does, and return one record with the count and IDs of the transactions that arrived. Accounts without a link or in import error are skipped; accounts_list shows the link state. The API has no preview, so a dry run returns only a summary and no records.`,
+	effect:      mcpCreates,
+	record:      reflect.TypeFor[importRecord](),
+	recordDoc:   "Import",
 }

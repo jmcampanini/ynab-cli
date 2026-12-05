@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -65,4 +66,11 @@ value for plan. One request to the plans endpoint.
 	}
 	output.bindRead(command, true)
 	return command
+}
+
+var plansListTool = mcpTool{
+	description: `List every plan the token can read; configured marks the one these tools work on. Every other tool reads and writes only that plan, which the server fixed at start.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[planRecord](),
+	recordDoc:   "Plan",
 }

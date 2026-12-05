@@ -82,7 +82,7 @@ amount each period and false to refill up to it.
 }
 
 var categoriesGetTool = mcpTool{
-	description: `Show one category with its assigned, activity, and available amounts for a month, and its target: target.description says it in words, such as "plan your spending (NEED): 800.00 monthly", and target.underfunded is what it still needs this month. Returns one record. Use categories_list to see every category at once. A [future-refill-funding] notice means the API's underfunded amount for a future month's refill target can differ from the web app's.`,
+	description: `Return one category with its assigned, activity, and available amounts for a month, and its target: target.description says it in words, and target.underfunded is what it still needs this month.`,
 	effect:      mcpReads,
 	record:      reflect.TypeFor[categoryview.Record](),
 	recordDoc:   "Category",

@@ -63,6 +63,11 @@ const (
 	mcpRemoves
 )
 
+// String is the effect as the help's tool list names it.
+func (e mcpEffect) String() string {
+	return map[mcpEffect]string{mcpReads: "reads", mcpCreates: "creates", mcpSets: "sets", mcpAdjusts: "adjusts", mcpRemoves: "removes"}[e]
+}
+
 func (e mcpEffect) annotations(title string) *mcp.ToolAnnotations {
 	annotations := &mcp.ToolAnnotations{Title: title, OpenWorldHint: new(false)}
 	switch e {

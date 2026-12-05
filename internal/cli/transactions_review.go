@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 	"sort"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -147,4 +148,12 @@ compact JSON in the subtransactions cell.
 	}
 	output.bindRead(command, true)
 	return command
+}
+
+var transactionsReviewTool = mcpTool{
+	description: `List the transactions that need approval or a category, oldest first, each with needs: approve, categorize, or both. The API's one-year window applies. Tracking-account transactions and transfers between plan accounts never need a category.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[reviewRecord](),
+	recordDoc:   "Transaction",
+	brief:       transactionBrief,
 }

@@ -26,8 +26,8 @@ var serverOwnedFlags = []string{
 // sharedArgs are the overrides every tool gets for flags many commands
 // share; a tool's own mcpTool.args take precedence.
 var sharedArgs = map[string]mcpArg{
-	"dry-run": {description: "Preview: return the records as the write would leave them, marked dry_run, and change nothing. A notice names fields the preview cannot predict"},
-	"limit":   {description: fmt.Sprintf("Maximum records to return, default %d; 0 returns only matched and the summary", config.DefaultMCPRecordLimit), value: countValue{}},
+	"dry-run": {description: "Return the records the write would leave, marked dry_run, and change nothing"},
+	"limit":   {description: "Most records to return; 0 returns only the counts and summary", value: countValue{}},
 	"all":     {description: "Return every match instead of at most limit"},
 }
 
@@ -180,6 +180,10 @@ func newMCPSpec(cmd *cobra.Command, meta mcpTool) (mcpSpec, error) {
 		schema.Description = arg.description
 		if schema.Description == "" {
 			schema.Description = flag.Usage
+			// A flag's usage that lists its choices repeats the enum.
+			if before, _, listed := strings.Cut(flag.Usage, ": "); listed && len(schema.Enum) > 0 {
+				schema.Description = before
+			}
 		}
 		if len(flag.Annotations[commandDefaultAnnotation]) > 0 && flag.Name != "limit" {
 			schema.Default = []byte(fmt.Sprintf("%q", flag.DefValue))
@@ -191,15 +195,15 @@ func newMCPSpec(cmd *cobra.Command, meta mcpTool) (mcpSpec, error) {
 		if flag.Name == "limit" {
 			schema.Default = []byte(fmt.Sprint(config.DefaultMCPRecordLimit))
 			add(mcpParam{name: offsetArg, value: countValue{}}, &jsonschema.Schema{
-				Type: "integer", Minimum: new(0.0), Default: []byte("0"),
+				Type: "integer", Minimum: new(0.0),
 				Description: "Skip this many matches; set it to nextOffset for the next page",
 			})
 		}
 	})
 	if spec.bulk {
 		add(mcpParam{name: offsetArg, value: countValue{}}, &jsonschema.Schema{
-			Type: "integer", Minimum: new(0.0), Default: []byte("0"),
-			Description: "With dry_run, skip this many preview records; use it to read the rest of a preview whose text was cut",
+			Type: "integer", Minimum: new(0.0),
+			Description: "With dry_run, skip this many preview records, to read the rest of a cut preview",
 		})
 	}
 	if err := errors.Join(problems...); err != nil {
@@ -221,7 +225,7 @@ func newMCPSpec(cmd *cobra.Command, meta mcpTool) (mcpSpec, error) {
 		}
 	}
 	for member, others := range excludes {
-		properties[member].Description += " Cannot be combined with " + strings.Join(others, " or ") + "."
+		properties[member].Description += " Not with " + strings.Join(others, " or ") + "."
 	}
 
 	input := &jsonschema.Schema{

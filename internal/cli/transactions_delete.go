@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"reflect"
 
 	"github.com/spf13/cobra"
 )
@@ -69,4 +70,12 @@ check or repair totals.
 	output.bind(command, false)
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "Print the transaction without deleting it")
 	return command
+}
+
+var transactionsDeleteTool = mcpTool{
+	description: `Delete one transaction and return it as it was, so transactions_create can recreate it. Deleting one side of a transfer deletes both. After deleting a split, the tool creates and deletes a zero-amount entry per category so YNAB recounts its totals; notices report each pair.`,
+	effect:      mcpRemoves,
+	record:      reflect.TypeFor[writeRecord](),
+	recordDoc:   "Transaction",
+	operands:    []mcpOperand{{name: "id", description: "The transaction's ID"}},
 }

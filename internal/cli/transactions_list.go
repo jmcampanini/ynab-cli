@@ -306,11 +306,12 @@ func transactionSummary(count int, total ynab.Amount, matchingLines bool, curren
 }
 
 var transactionsListTool = mcpTool{
-	description: `Search the plan's register and return the matching transactions, oldest first. Filters combine with AND: account, category, payee, a date range (since and until, or month), unapproved, uncategorized, cleared, flag, memo text, import ID, and signed amount bounds. month and since or until combine to the dates where they overlap, which details echoes as since and until. Without since or month the API looks back one year, and since records come oldest first, set since or month to see recent activity. A split is one record with its lines in subtransactions, and category and payee filters match a split by any of its lines. details gives the count and net total of every match, even when records stop at limit; under a category or payee filter the total counts only the matching lines. For totals by category or payee over a period, reports_spending is cheaper.`,
+	description: `Search the register and return the matching transactions. Filters combine with AND. Records come oldest first, and without since or month the API looks back one year, so set since or month to see recent activity. month with since or until searches the dates where they overlap, which details echoes. A split is one record with its lines in subtransactions; category and payee filters match it by any line. details totals every match, even past limit, counting only the matching lines under a category or payee filter. For totals by category or payee, reports_spending is cheaper.`,
 	effect:      mcpReads,
 	record:      reflect.TypeFor[transactionRecord](),
 	recordDoc:   "Transaction",
 	details:     reflect.TypeFor[listDetails](),
+	brief:       transactionBrief,
 	args: map[string]mcpArg{
 		"account":       {description: "Only this account: an account ID or exact name, matched ignoring case"},
 		"category":      {description: `Only transactions in this category, or splits with a line in it: a category ID, exact name, or "Group: Name"`},
@@ -321,4 +322,14 @@ var transactionsListTool = mcpTool{
 		"import-id":     {description: "Only the transaction with this import ID; set since for one older than a year"},
 		"max":           {name: "max_amount", value: amountValue{}, description: "Largest signed amount to keep; outflows are negative, so -100 keeps outflows of 100 or more"},
 	},
+}
+
+// transactionBrief are the transaction fields a listing tool leaves out:
+// the IDs beside the names the record gives, and import provenance.
+// transactions_get returns them.
+var transactionBrief = []string{
+	"account_id", "payee_id", "category_id", "transfer_account_id", "transfer_transaction_id",
+	"matched_transaction_id", "import_id", "import_payee_name", "import_payee_name_original",
+	"subtransactions.payee_id", "subtransactions.category_id", "subtransactions.transfer_account_id",
+	"subtransactions.transfer_transaction_id",
 }

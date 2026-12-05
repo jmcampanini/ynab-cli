@@ -121,7 +121,8 @@ func TestFailuresNameTheirCategory(t *testing.T) {
 }
 
 // TestFailuresUseArgumentNames rewrites the flags a command's message
-// names into the tool's argument names and keeps unknown flags.
+// names into the tool's argument names, and another command's flag into
+// the argument spelling every tool uses.
 func TestFailuresUseArgumentNames(t *testing.T) {
 	fund := compiledTool(t, "months fund")
 	update := compiledTool(t, "categories update")
@@ -134,7 +135,7 @@ func TestFailuresUseArgumentNames(t *testing.T) {
 		{fund, "no money moved: ready to assign has $5.00 available in 2026-11, less than the $9.00 needed; fund fewer categories, or take it from another source with --from; --force takes it anyway and leaves ready to assign negative",
 			"no money moved: ready to assign has $5.00 available in 2026-11, less than the $9.00 needed; fund fewer categories, or take it from another source with from; force takes it anyway and leaves ready to assign negative"},
 		{update, "--target-frequency requires --target", "target_frequency requires target_amount"},
-		{update, "--unknown-flag stays", "--unknown-flag stays"},
+		{update, "record it with --transfer-to", "record it with transfer_to"},
 	}
 	for _, test := range tests {
 		if got := test.spec.argumentWords(test.message); got != test.want {
@@ -246,5 +247,26 @@ func TestALongRecordShortensItsArraysInTheText(t *testing.T) {
 	notice := fmt.Sprintf("To stay under %d bytes, this text shortens records[0].underfunded to %d of 300 entries; structuredContent has every entry.", mcpTextBudget, shown)
 	if len(text) > mcpTextBudget || got.Records[0].Month != "2026-11" || shown == 0 || shown >= 300 || !slices.Equal(got.Notices, []string{notice}) {
 		t.Errorf("text of %d bytes keeps %d entries with notices %q; want under %d bytes and the notice %q", len(text), shown, got.Notices, mcpTextBudget, notice)
+	}
+}
+
+// TestCommandLinesInMessagesBecomeToolCalls checks that the reversals a
+// failed month write names become months_assign calls with the plan and
+// write flags dropped, joined by ", then", and that text naming no
+// command is left alone.
+func TestCommandLinesInMessagesBecomeToolCalls(t *testing.T) {
+	fund := compiledTool(t, "months fund")
+	message := "write 3 of 3, Fun: Hobbies: boom; 2 writes already applied, reverse with: " +
+		"ynab months assign c1 5.00 --subtract --plan p --month 2026-11 --allow-writes && " +
+		"ynab months assign c2 0.50 --add --plan p --month 2026-11 --allow-writes"
+	want := "write 3 of 3, Fun: Hobbies: boom; 2 writes already applied, reverse with: " +
+		`months_assign {"category":"c1","amount":5.00,"month":"2026-11","subtract":true}, then ` +
+		`months_assign {"category":"c2","amount":0.50,"month":"2026-11","add":true}`
+	if got := fund.toolCalls(message); got != want {
+		t.Errorf("toolCalls =\n%s\nwant\n%s", got, want)
+	}
+	plain := "no money moved: ready to assign has $5.00"
+	if got := fund.toolCalls(plain); got != plain {
+		t.Errorf("toolCalls(%q) = %q", plain, got)
 	}
 }

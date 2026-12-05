@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/spf13/cobra"
@@ -69,4 +70,11 @@ the plans endpoint, then the months endpoint.
 	}
 	output.bindRead(command, true)
 	return command
+}
+
+var monthsListTool = mcpTool{
+	description: `List every month of the plan, oldest first and including future months, with income, assigned, activity, ready to assign, and age of money.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[monthRecord](),
+	recordDoc:   "Month",
 }

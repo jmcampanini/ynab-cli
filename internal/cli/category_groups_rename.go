@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/input"
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -70,4 +71,15 @@ categories endpoint, then the update.
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "Print the group as it would be without renaming it")
 	command.ValidArgsFunction = firstOperand(a.completeCategoryGroups())
 	return command
+}
+
+var categoryGroupsRenameTool = mcpTool{
+	description: `Rename a category group and return it as stored. Hidden groups match; the Credit Card Payments and internal groups are refused, as is a name another group has.`,
+	effect:      mcpSets,
+	record:      reflect.TypeFor[categoryGroupWriteRecord](),
+	recordDoc:   "Category group",
+	operands: []mcpOperand{
+		{name: "group", description: "Group ID or exact name, matched ignoring case"},
+		{name: "name", value: textValue{maxLength: 50}, description: "The group's new name"},
+	},
 }

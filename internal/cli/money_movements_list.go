@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/dates"
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -85,4 +86,14 @@ categories), then the money movements endpoint.
 	output.bindRead(command, true)
 	command.Flags().StringVar(&month, "month", "", "Month: current, YYYY-MM, YYYY-MM-01")
 	return command
+}
+
+var moneyMovementsListTool = mcpTool{
+	description: `List the money moved between categories, in the API's order: when, from and to (Ready to Assign when the API records no category), the amount, and the note. Every movement unless month names one.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[moneyMovementRecord](),
+	recordDoc:   "Money movement",
+	args: map[string]mcpArg{
+		"month": {description: "Only this month: current, YYYY-MM, or YYYY-MM-01"},
+	},
 }

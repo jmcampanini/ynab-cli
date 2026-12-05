@@ -334,7 +334,7 @@ categories endpoint, which supplies the group names.
 }
 
 var reportsSpendingTool = mcpTool{
-	description: `Total outflows and inflows over a date range, one row per category with its group or, with by payee, one row per payee, sorted by net with the largest outflow first. Each row counts the transactions touching it, and details totals the whole range, with the dates it covers, even when rows stop at limit. Without since, until, or month the range is the current month; since alone has no end, and until alone starts one year back. Split lines count toward their own category and payee. Transfers between plan accounts and transactions in tracking accounts are left out, so the totals are real spending and income. Use it to answer how much went where; use transactions_list for the transactions themselves.`,
+	description: `Total outflows and inflows over a date range, one row per category, or per payee with by payee, largest outflow first. Each row counts its transactions, and details totals the whole range with its dates, even past limit. The range defaults to the current month; since alone has no end, and until alone starts a year back. Split lines count toward their own category and payee. Transfers between plan accounts and tracking accounts are left out, so the totals are real spending and income. For the transactions themselves, use transactions_list.`,
 	effect:      mcpReads,
 	record:      reflect.TypeFor[spendingRecord](),
 	recordDoc:   "Spending report",
