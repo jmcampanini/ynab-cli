@@ -53,7 +53,7 @@ var (
 // its command, which fails when the metadata names a flag the command
 // lacks or claims an effect its flags contradict, and checks what an
 // agent sees: a name pi keeps whole, descriptions in argument words, a
-// positional operand that fits the command's grammar, dry_run on exactly
+// positional operands that fit the command's grammar, dry_run on exactly
 // the write tools, and readOnlyHint false on exactly the commands that
 // can write.
 func TestExposedToolsAgreeWithTheirCommands(t *testing.T) {
@@ -109,15 +109,29 @@ func TestExposedToolsAgreeWithTheirCommands(t *testing.T) {
 				}
 			}
 
-			operand := exposed.tool.operand
-			accepts := func(args ...string) bool { return cmd.Args == nil || cmd.Args(cmd, args) == nil }
+			operands := exposed.tool.operands
+			accepts := func(n int) bool {
+				args := slices.Repeat([]string{"x"}, n)
+				return cmd.Args == nil || cmd.Args(cmd, args) == nil
+			}
+			least, many := 0, false
+			for _, operand := range operands {
+				if !operand.optional {
+					least++
+				}
+				many = many || operand.many
+			}
 			switch {
-			case operand == nil && accepts("x"):
-				t.Errorf("the command accepts operands, but the metadata names none")
-			case operand != nil && !operand.many && (accepts() || !accepts("x") || accepts("x", "y")):
-				t.Errorf("the metadata names one %s, but the command's grammar differs", operand.name)
-			case operand != nil && operand.many && !accepts("x", "y"):
-				t.Errorf("the metadata names several %s, but the command refuses two", operand.name)
+			case !accepts(least):
+				t.Errorf("the command refuses %d operands, the least the metadata allows", least)
+			case least > 0 && accepts(least-1):
+				t.Errorf("the command accepts %d operands, fewer than the metadata requires", least-1)
+			case !accepts(len(operands)):
+				t.Errorf("the command refuses %d operands, the most the metadata allows", len(operands))
+			case many && !accepts(len(operands)+1):
+				t.Errorf("the metadata takes several %s, but the command refuses them", operands[len(operands)-1].name)
+			case !many && accepts(len(operands)+1):
+				t.Errorf("the command accepts %d operands, more than the metadata names", len(operands)+1)
 			}
 		})
 	}

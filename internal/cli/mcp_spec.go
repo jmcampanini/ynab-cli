@@ -26,9 +26,9 @@ var serverOwnedFlags = []string{
 // sharedArgs are the overrides every tool gets for flags many commands
 // share; a tool's own mcpTool.args take precedence.
 var sharedArgs = map[string]mcpArg{
-	"dry-run": {description: "Preview: resolve names, validate, and return the records as the write would leave them, each marked dry_run, without changing anything. Fields the API computes and the preview cannot predict are left out, and a notice names them"},
-	"limit":   {description: "Maximum records to return", value: countValue{}},
-	"all":     {description: "Return every matching record instead of at most limit. The text copy still stops at the size budget and gives nextOffset for the rest"},
+	"dry-run": {description: "Preview: return the records as the write would leave them, marked dry_run, and change nothing. A notice names fields the preview cannot predict"},
+	"limit":   {description: fmt.Sprintf("Maximum records to return, default %d; 0 returns only matched and the summary", config.DefaultMCPRecordLimit), value: countValue{}},
+	"all":     {description: "Return every match instead of at most limit"},
 }
 
 // mcpTextBudget is the most bytes a result's text copy carries. Agent
@@ -36,14 +36,6 @@ var sharedArgs = map[string]mcpArg{
 // which; past this budget the text keeps the records that fit and says
 // how to reach the rest, while structuredContent keeps them all.
 const mcpTextBudget = 16000
-
-// mcpFieldDocs replace field descriptions from the output-formats topic
-// that describe CLI formats rather than the tool result, keyed by section
-// and field path.
-var mcpFieldDocs = map[string]string{
-	"Transaction.dry_run": "true when the record is a dry-run preview; omitted otherwise",
-	"Category.dry_run":    "true when the record is a dry-run preview; omitted otherwise. A month write's preview applies the change to assigned, available, and target.underfunded; a category update's preview shows the target's type, amount, and date. Either leaves out the target progress the API computes",
-}
 
 // offsetArg is the argument the server adds to every collection tool, so
 // an agent can page through a result that limit cut short.
@@ -71,13 +63,21 @@ type mcpSpec struct {
 	format     string
 	writes     bool
 	collection bool
+	// bulk is a write that can change many records; its dry run pages
+	// with offset, and its text names the records it leaves out.
+	bulk bool
+	// brief is the record fields the tool leaves out, from mcpTool.brief.
+	brief []string
+	// catalog is every tool the server exposes, so a message can name
+	// another tool's call.
+	catalog mcpCatalog
 }
 
 // mcpParam is one argument of a tool and where its value goes.
 type mcpParam struct {
 	name string
-	// flag is the command flag the value sets; empty for the operand and
-	// for offset.
+	// flag is the command flag the value sets; empty for operands and for
+	// offset.
 	flag    string
 	operand bool
 	value   mcpValue
@@ -112,6 +112,8 @@ func newMCPSpec(cmd *cobra.Command, meta mcpTool) (mcpSpec, error) {
 		return spec, fmt.Errorf("%s: the effect says writes=%t, but the command has --dry-run=%t", name, meta.effect != mcpReads, spec.writes)
 	}
 	spec.collection = flags.Lookup("limit") != nil
+	spec.bulk = spec.writes && flags.Lookup("csv") != nil
+	spec.brief = meta.brief
 	if meta.description == "" || meta.record == nil {
 		return spec, fmt.Errorf("%s: the metadata needs a description and a record type", name)
 	}
@@ -130,16 +132,26 @@ func newMCPSpec(cmd *cobra.Command, meta mcpTool) (mcpSpec, error) {
 		order = append(order, param.name)
 	}
 
-	if meta.operand != nil {
-		schema := &jsonschema.Schema{Type: "string", Description: meta.operand.description}
-		value := mcpValue(textValue{})
-		if meta.operand.many {
-			value = listValue{}
-			schema = &jsonschema.Schema{Type: "array", Items: &jsonschema.Schema{Type: "string"}, MinItems: new(1), Description: meta.operand.description}
-		} else {
-			required = append(required, meta.operand.name)
+	for i, operand := range meta.operands {
+		if (operand.optional || operand.many) && i < len(meta.operands)-1 {
+			return spec, fmt.Errorf("%s: operand %s is optional or many but not last", name, operand.name)
 		}
-		add(mcpParam{name: meta.operand.name, operand: true, value: value}, schema)
+		value := operand.value
+		switch {
+		case operand.many:
+			value = listValue{}
+		case value == nil:
+			value = textValue{}
+		}
+		schema := value.schema()
+		if operand.many {
+			schema.MinItems = new(1)
+		}
+		schema.Description = operand.description
+		if !operand.optional {
+			required = append(required, operand.name)
+		}
+		add(mcpParam{name: operand.name, operand: true, value: value}, schema)
 	}
 
 	var problems []error
@@ -180,10 +192,16 @@ func newMCPSpec(cmd *cobra.Command, meta mcpTool) (mcpSpec, error) {
 			schema.Default = []byte(fmt.Sprint(config.DefaultMCPRecordLimit))
 			add(mcpParam{name: offsetArg, value: countValue{}}, &jsonschema.Schema{
 				Type: "integer", Minimum: new(0.0), Default: []byte("0"),
-				Description: "Skip this many matching records before returning up to limit; use it to page when hasMore is true",
+				Description: "Skip this many matches; set it to nextOffset for the next page",
 			})
 		}
 	})
+	if spec.bulk {
+		add(mcpParam{name: offsetArg, value: countValue{}}, &jsonschema.Schema{
+			Type: "integer", Minimum: new(0.0), Default: []byte("0"),
+			Description: "With dry_run, skip this many preview records; use it to read the rest of a preview whose text was cut",
+		})
+	}
 	if err := errors.Join(problems...); err != nil {
 		return spec, err
 	}
@@ -221,13 +239,13 @@ func newMCPSpec(cmd *cobra.Command, meta mcpTool) (mcpSpec, error) {
 	if err != nil {
 		return spec, fmt.Errorf("%s output schema: %w", name, err)
 	}
-	docs, err := recordDocs(outputFormatsTopic().Long, meta.recordDoc)
+	docs, err := mcpRecordDocs(meta.recordDoc)
 	if err != nil {
 		return spec, fmt.Errorf("%s: %w", name, err)
 	}
-	for key, doc := range mcpFieldDocs {
-		if field, ok := strings.CutPrefix(key, meta.recordDoc+"."); ok {
-			docs[field] = doc
+	for _, path := range meta.brief {
+		if !dropProperty(output.Properties["records"].Items, strings.Split(path, ".")) {
+			return spec, fmt.Errorf("%s: brief names %s, which the record does not have", name, path)
 		}
 	}
 	if err := describeRecord(output.Properties["records"].Items, docs, spec.argumentWords, ""); err != nil {
@@ -236,7 +254,7 @@ func newMCPSpec(cmd *cobra.Command, meta mcpTool) (mcpSpec, error) {
 	spec.tool = &mcp.Tool{
 		Name:         name,
 		Title:        cmd.Short,
-		Description:  toolDescription(meta, spec),
+		Description:  strings.TrimSpace(meta.description),
 		InputSchema:  input,
 		OutputSchema: output,
 		Annotations:  meta.effect.annotations(cmd.Short),
@@ -300,20 +318,6 @@ func exclusiveGroups(flags *pflag.FlagSet, argNames map[string]string) [][]strin
 	return groups
 }
 
-// toolDescription is the metadata's description followed by the contract
-// every tool of its kind shares.
-func toolDescription(meta mcpTool, spec mcpSpec) string {
-	parts := []string{strings.TrimSpace(meta.description)}
-	if spec.collection {
-		parts = append(parts, fmt.Sprintf("Returns at most limit records (default %d). hasMore is true when more matched, and nextOffset is the offset of the next page: call again with it, or narrow the filters.", config.DefaultMCPRecordLimit))
-	}
-	if spec.writes {
-		parts = append(parts, "Writes apply immediately and cannot be undone; set dry_run to preview the result first.")
-	}
-	parts = append(parts, "The result has records, plus summary and notices when the command reports them; read every notice.")
-	return strings.Join(parts, "\n\n")
-}
-
 // resultSchema is the structured result every tool returns: the records,
 // the summary line with the details behind it, the notices, and how to
 // reach records left out.
@@ -327,7 +331,7 @@ func resultSchema(meta mcpTool, spec mcpSpec) (*jsonschema.Schema, error) {
 	}
 	properties := map[string]*jsonschema.Schema{
 		"summary": {Type: "string", Description: "The command's closing line: counts and totals over every match, or what a write did or would do"},
-		"notices": {Type: "array", Items: &jsonschema.Schema{Type: "string"}, Description: "Warnings and diagnostics the command reported, such as [future-refill-funding], and how to reach records left out; read every one"},
+		"notices": {Type: "array", Items: &jsonschema.Schema{Type: "string"}, Description: "Warnings, diagnostics, and how to reach what the text left out"},
 		"records": {Type: "array", Items: records},
 	}
 	order := []string{"summary"}
@@ -343,12 +347,15 @@ func resultSchema(meta mcpTool, spec mcpSpec) (*jsonschema.Schema, error) {
 		required = append(required, "details")
 	}
 	if spec.collection {
-		properties["hasMore"] = &jsonschema.Schema{Type: "boolean", Description: "True when more records matched than were returned"}
-		properties["nextOffset"] = &jsonschema.Schema{Type: "integer", Description: "The offset that returns the next page; present when hasMore is true"}
-		order = append(order, "hasMore", "nextOffset")
-		required = append(required, "hasMore")
-	} else {
-		properties["omittedIds"] = &jsonschema.Schema{Type: "array", Items: &jsonschema.Schema{Type: "string"}, Description: fmt.Sprintf("Present only in the text copy when it leaves records out to stay under %d bytes: the ids of those records, which structuredContent carries in full", mcpTextBudget)}
+		properties["matched"] = &jsonschema.Schema{Type: "integer", Description: "How many records matched, before limit and offset"}
+		properties["returned"] = &jsonschema.Schema{Type: "integer", Description: "How many records this result holds"}
+		properties["hasMore"] = &jsonschema.Schema{Type: "boolean", Description: "True when matches remain past this page"}
+		properties["nextOffset"] = &jsonschema.Schema{Type: "integer", Description: "The offset of the next page; present when hasMore is true"}
+		order = append(order, "matched", "returned", "hasMore", "nextOffset")
+		required = append(required, "matched", "returned", "hasMore")
+	}
+	if spec.bulk {
+		properties["omittedIds"] = &jsonschema.Schema{Type: "array", Items: &jsonschema.Schema{Type: "string"}, Description: fmt.Sprintf("Only in a text copy cut to stay under %d bytes: the first ids it leaves out", mcpTextBudget)}
 		order = append(order, "omittedIds")
 	}
 	order = append(order, "notices", "records")

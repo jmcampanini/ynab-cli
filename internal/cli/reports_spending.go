@@ -154,7 +154,6 @@ func newSpendingReport(by string, transactions []ynab.Transaction, onPlan map[st
 // spendingDetails are the totals behind the report's summary line, over
 // the whole range whatever the limit.
 type spendingDetails struct {
-	Rows         int         `json:"rows" jsonschema:"categories or payees in the report, including any past the limit"`
 	Transactions int         `json:"transactions" jsonschema:"transactions counted in the range"`
 	Outflows     ynab.Amount `json:"outflows" jsonschema:"total outflows, zero or negative"`
 	Inflows      ynab.Amount `json:"inflows" jsonschema:"total inflows, zero or positive"`
@@ -306,7 +305,7 @@ categories endpoint, which supplies the group names.
 			noteSummary(cmd, summary)
 			since, until := filters.Range()
 			noteDetails(cmd, spendingDetails{
-				Rows: len(report.records), Transactions: report.transactions, Since: since, Until: until,
+				Transactions: report.transactions, Since: since, Until: until,
 				Outflows: report.outflows, Inflows: report.inflows, Net: report.outflows + report.inflows,
 			})
 			report.records = limitRecords(&output, report.records)

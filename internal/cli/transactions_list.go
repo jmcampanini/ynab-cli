@@ -231,7 +231,7 @@ compact JSON in the subtransactions cell, with one row per transaction.
 			summary := transactionSummary(len(records), total, filters.byName(), plan.CurrencyFormat)
 			noteSummary(cmd, summary)
 			since, until := filters.Range()
-			noteDetails(cmd, listDetails{Matched: len(records), Total: total, MatchingLinesOnly: filters.byName(), Since: since, Until: until})
+			noteDetails(cmd, listDetails{Total: total, MatchingLinesOnly: filters.byName(), Since: since, Until: until})
 			records = limitRecords(&output, records)
 			out := cmd.OutOrStdout()
 			if output.machine() {
@@ -285,7 +285,6 @@ func containsFold(text, substring string) bool {
 // listDetails are the facts behind the summary line of a transaction
 // listing, for every match whatever the limit.
 type listDetails struct {
-	Matched           int         `json:"matched" jsonschema:"transactions matching the filters, including any past the limit"`
 	Total             ynab.Amount `json:"total" jsonschema:"net amount of every match, or of the matching split lines when matching_lines_only"`
 	MatchingLinesOnly bool        `json:"matching_lines_only" jsonschema:"true when a category or payee filter makes total count only the matching split lines"`
 	Since             string      `json:"since,omitempty" jsonschema:"first date searched, YYYY-MM-DD; omitted when the API's one-year default window applies"`

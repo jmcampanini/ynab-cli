@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"strconv"
+	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -29,9 +30,14 @@ type mcpTool struct {
 	// details is the Go type of the facts the command notes behind its
 	// summary line through noteDetails; nil when it notes none.
 	details reflect.Type
-	// operand names the command's positional arguments; nil when the
-	// command takes none.
-	operand *mcpOperand
+	// operands name the command's positional arguments in the order the
+	// command takes them; empty when it takes none.
+	operands []mcpOperand
+	// brief lists record fields, as dotted paths such as
+	// "subtransactions.payee_id", that the tool leaves out of its records:
+	// IDs beside the names a listing already gives, and provenance the get
+	// tools return in full.
+	brief []string
 	// args overrides the argument derived from a flag, keyed by flag name.
 	args map[string]mcpArg
 }
@@ -52,6 +58,9 @@ const (
 	// mcpAdjusts changes existing amounts relative to their current
 	// values; repeating a call can change them again.
 	mcpAdjusts
+	// mcpRemoves deletes a record; repeating a call finds nothing more to
+	// delete.
+	mcpRemoves
 )
 
 func (e mcpEffect) annotations(title string) *mcp.ToolAnnotations {
@@ -66,15 +75,24 @@ func (e mcpEffect) annotations(title string) *mcp.ToolAnnotations {
 		annotations.IdempotentHint = true
 	case mcpAdjusts:
 		annotations.DestructiveHint = new(true)
+	case mcpRemoves:
+		annotations.DestructiveHint = new(true)
+		annotations.IdempotentHint = true
 	}
 	return annotations
 }
 
-// mcpOperand names a command's positional arguments.
+// mcpOperand is one of a command's positional arguments.
 type mcpOperand struct {
 	name        string
 	description string
-	// many is one or more values, given as an array; otherwise exactly one.
+	// value is the operand's JSON shape; nil is a string.
+	value mcpValue
+	// optional lets a call leave the operand out; only the last operand
+	// may be optional.
+	optional bool
+	// many is one or more values, given as an array, and must be the last
+	// operand.
 	many bool
 }
 
@@ -96,6 +114,15 @@ type mcpValue interface {
 	// flagValues returns one value per use of the flag; none leaves the
 	// flag unset.
 	flagValues(raw json.RawMessage) ([]string, error)
+	// jsonValue is the argument, as JSON, that gives the flag these
+	// command-line values: the reverse of flagValues.
+	jsonValue(values []string) (string, error)
+}
+
+// jsonText is a value as JSON, or an error when it cannot be one.
+func jsonText(value any) (string, error) {
+	text, err := json.Marshal(value)
+	return string(text), err
 }
 
 // textValue is a string passed as given, at most maxLength characters
@@ -116,6 +143,10 @@ func (v textValue) flagValues(raw json.RawMessage) ([]string, error) {
 	return []string{text}, err
 }
 
+func (textValue) jsonValue(values []string) (string, error) {
+	return jsonText(values[len(values)-1])
+}
+
 // choiceValue is one of a fixed set of words.
 type choiceValue struct{ allowed []string }
 
@@ -129,6 +160,10 @@ func (v choiceValue) schema() *jsonschema.Schema {
 
 func (choiceValue) flagValues(raw json.RawMessage) ([]string, error) {
 	return textValue{}.flagValues(raw)
+}
+
+func (choiceValue) jsonValue(values []string) (string, error) {
+	return textValue{}.jsonValue(values)
 }
 
 // switchValue is a flag that is either set or absent: false leaves it
@@ -153,6 +188,13 @@ func (v switchValue) flagValues(raw json.RawMessage) ([]string, error) {
 	return []string{"true"}, nil
 }
 
+func (v switchValue) jsonValue(values []string) (string, error) {
+	if len(values) == 0 || values[len(values)-1] == "" {
+		return "true", nil
+	}
+	return boolValue{}.jsonValue(values)
+}
+
 // boolValue is a flag whose false is a value of its own, such as approved:
 // false to mark a transaction unapproved.
 type boolValue struct{}
@@ -163,6 +205,11 @@ func (boolValue) flagValues(raw json.RawMessage) ([]string, error) {
 	var value bool
 	err := json.Unmarshal(raw, &value)
 	return []string{strconv.FormatBool(value)}, err
+}
+
+func (boolValue) jsonValue(values []string) (string, error) {
+	value, err := strconv.ParseBool(values[len(values)-1])
+	return strconv.FormatBool(value), err
 }
 
 // countValue is a whole number of zero or more.
@@ -178,6 +225,11 @@ func (countValue) flagValues(raw json.RawMessage) ([]string, error) {
 	return []string{strconv.Itoa(count)}, err
 }
 
+func (countValue) jsonValue(values []string) (string, error) {
+	count, err := strconv.Atoi(values[len(values)-1])
+	return strconv.Itoa(count), err
+}
+
 // listValue is an array of strings, one flag use each.
 type listValue struct{}
 
@@ -190,6 +242,8 @@ func (listValue) flagValues(raw json.RawMessage) ([]string, error) {
 	err := json.Unmarshal(raw, &values)
 	return values, err
 }
+
+func (listValue) jsonValue(values []string) (string, error) { return jsonText(values) }
 
 // amountValue is a currency amount as a JSON number, passed with the
 // digits the caller wrote so the command's precision check sees them. A
@@ -212,6 +266,14 @@ func (v amountValue) flagValues(raw json.RawMessage) ([]string, error) {
 		return nil, err
 	}
 	return []string{amount.String()}, nil
+}
+
+func (amountValue) jsonValue(values []string) (string, error) {
+	amount := values[len(values)-1]
+	if _, err := strconv.ParseFloat(amount, 64); err != nil {
+		return "", fmt.Errorf("amount %q is not a number", amount)
+	}
+	return amount, nil
 }
 
 // splitLinesValue is the lines of a split as objects, each passed as one
@@ -257,4 +319,24 @@ func (splitLinesValue) flagValues(raw json.RawMessage) ([]string, error) {
 		}
 	}
 	return values, nil
+}
+
+func (splitLinesValue) jsonValue(values []string) (string, error) {
+	lines := make([]string, len(values))
+	for i, value := range values {
+		category, rest, _ := strings.Cut(value, "=")
+		amount, memo, _ := strings.Cut(rest, ":")
+		number, err := amountValue{}.jsonValue([]string{amount})
+		if err != nil {
+			return "", err
+		}
+		line := map[string]any{"category": category, "amount": json.RawMessage(number)}
+		if memo != "" {
+			line["memo"] = memo
+		}
+		if lines[i], err = jsonText(line); err != nil {
+			return "", err
+		}
+	}
+	return "[" + strings.Join(lines, ",") + "]", nil
 }

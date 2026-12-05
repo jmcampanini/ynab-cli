@@ -159,7 +159,7 @@ var monthsFundTool = mcpTool{
 	record:      reflect.TypeFor[categoryview.WriteRecord](),
 	recordDoc:   "Category",
 	details:     reflect.TypeFor[monthWriteDetails](),
-	operand:     &mcpOperand{name: "categories", many: true, description: `Categories to fund, each an ID, exact name, or "Group: Name". Cannot be combined with all_underfunded`},
+	operands:    []mcpOperand{{name: "categories", many: true, optional: true, description: `Categories to fund, each an ID, exact name, or "Group: Name". Cannot be combined with all_underfunded`}},
 	args: map[string]mcpArg{
 		"month":           {description: "Month to fund: current, YYYY-MM, or YYYY-MM-01"},
 		"all-underfunded": {value: switchValue{onlyTrue: true}, description: "Fund every visible category whose target needs money this month. Cannot be combined with categories"},

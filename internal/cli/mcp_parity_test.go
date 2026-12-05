@@ -627,29 +627,33 @@ func TestTheServerFailsBeforeListeningWithoutAPlan(t *testing.T) {
 }
 
 // TestDetailsCarryTheSummaryNumbers checks the numbers behind summaries
-// against values read off the seed by hand: a report's totals over its
-// whole range, the dates a month and since overlap to, and a fund's
-// source balance and assigned change.
+// against values read off the seed by hand: a report's totals and rows
+// over its whole range, the count and dates a month and since overlap to,
+// with limit 0 returning only the counts, and a fund's source balance and
+// assigned change.
 func TestDetailsCarryTheSummaryNumbers(t *testing.T) {
 	f := newMCPFixture(t, "")
 	tests := []struct{ tool, args, want string }{
 		{"reports_spending", `{"month":"2026-10","limit":1}`,
-			`{"rows":22,"transactions":63,"outflows":-5492.54,"inflows":6080.57,"net":588.03,"since":"2026-10-01","until":"2026-10-31"}`},
+			`{"details":{"transactions":63,"outflows":-5492.54,"inflows":6080.57,"net":588.03,"since":"2026-10-01","until":"2026-10-31"},"matched":22,"returned":1}`},
 		{"transactions_list", `{"month":"2026-10","since":"2026-10-15","limit":0}`,
-			`{"matched":37,"total":-524.42,"matching_lines_only":false,"since":"2026-10-15","until":"2026-10-31"}`},
+			`{"details":{"total":-524.42,"matching_lines_only":false,"since":"2026-10-15","until":"2026-10-31"},"matched":37,"returned":0}`},
 		{"months_fund", `{"categories":["Coffee"],"dry_run":true}`,
-			`{"month":"2026-11","total":15.00,"source":{"name":"ready to assign","available_before":1501.53,"available_after":1486.53},"changes":[{"id":"00000004-0000-4000-8000-000000000019","name":"Savings Goals: Coffee","assigned_before":60.00,"assigned_after":75.00,"change":15.00}]}`},
+			`{"details":{"month":"2026-11","total":15.00,"source":{"name":"ready to assign","available_before":1501.53,"available_after":1486.53},"changes":[{"id":"00000004-0000-4000-8000-000000000019","name":"Savings Goals: Coffee","assigned_before":60.00,"assigned_after":75.00,"change":15.00}]}}`},
 	}
 	for _, test := range tests {
 		f.fake.Reset()
 		var got struct {
-			Details json.RawMessage `json:"details"`
+			Details  json.RawMessage `json:"details"`
+			Matched  *int            `json:"matched,omitempty"`
+			Returned *int            `json:"returned,omitempty"`
 		}
 		if err := json.Unmarshal([]byte(resultText(t, f.call(t, test.tool, test.args))), &got); err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(compact(t, got.Details), compact(t, json.RawMessage(test.want))) {
-			t.Errorf("%s %s details =\n%s\nwant\n%s", test.tool, test.args, got.Details, test.want)
+		counts, _ := json.Marshal(got)
+		if !bytes.Equal(compact(t, counts), compact(t, json.RawMessage(test.want))) {
+			t.Errorf("%s %s details and counts =\n%s\nwant\n%s", test.tool, test.args, counts, test.want)
 		}
 	}
 }

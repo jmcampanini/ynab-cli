@@ -86,7 +86,7 @@ var categoriesGetTool = mcpTool{
 	effect:      mcpReads,
 	record:      reflect.TypeFor[categoryview.Record](),
 	recordDoc:   "Category",
-	operand:     &mcpOperand{name: "category", description: `Category ID, exact name, or "Group: Name", matched ignoring case; hidden categories match too. A bare name in several groups fails and lists each "Group: Name"`},
+	operands:    []mcpOperand{{name: "category", description: `Category ID, exact name, or "Group: Name", matched ignoring case; hidden categories match too. A bare name in several groups fails and lists each "Group: Name"`}},
 	args: map[string]mcpArg{
 		"month": {description: "Month whose amounts to return: current, YYYY-MM, or YYYY-MM-01"},
 	},

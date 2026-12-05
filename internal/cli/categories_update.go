@@ -121,7 +121,7 @@ var categoriesUpdateTool = mcpTool{
 	effect:      mcpSets,
 	record:      reflect.TypeFor[categoryview.WriteRecord](),
 	recordDoc:   "Category",
-	operand:     &mcpOperand{name: "category", description: `Category ID, exact name, or "Group: Name", matched ignoring case; internal categories are refused`},
+	operands:    []mcpOperand{{name: "category", description: `Category ID, exact name, or "Group: Name", matched ignoring case; internal categories are refused`}},
 	args: map[string]mcpArg{
 		"name":               {description: "New name; a name another category of the group has, ignoring case, is refused"},
 		"note":               {description: "Note text; an empty string clears it"},

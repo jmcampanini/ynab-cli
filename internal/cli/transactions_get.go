@@ -58,5 +58,5 @@ var transactionsGetTool = mcpTool{
 	effect:      mcpReads,
 	record:      reflect.TypeFor[transactionRecord](),
 	recordDoc:   "Transaction",
-	operand:     &mcpOperand{name: "id", description: "The transaction's ID"},
+	operands:    []mcpOperand{{name: "id", description: "The transaction's ID"}},
 }

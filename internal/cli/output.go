@@ -22,6 +22,9 @@ type outputFlags struct {
 	limit     int
 	all       bool
 	hasMore   bool
+	// matched is how many records limitRecords was given; -1 before it
+	// runs.
+	matched int
 }
 
 // bind adds --jsonl, and --csv when listing, as mutually exclusive flags.
@@ -67,10 +70,13 @@ func (f *outputFlags) bindRead(cmd *cobra.Command, listing bool) {
 		if listing && f.limit < 0 {
 			return errors.New("--limit must be zero or greater")
 		}
-		f.hasMore = false
+		f.hasMore, f.matched = false, -1
 		execute := func() error {
 			if err := runner(cmd, args); err != nil {
 				return err
+			}
+			if f.matched >= 0 {
+				noteMatched(cmd, f.matched)
 			}
 			if f.hasMore && !f.json {
 				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "more records exist (hasMore=true, nextCursor=null); use --all to return every match")
@@ -94,6 +100,7 @@ func (f outputFlags) machine() bool { return f.json || f.jsonl || f.csv }
 // limitRecords caps presentation after every source read and filter has
 // completed. It never caps a query used by a mutating command.
 func limitRecords[T any](f *outputFlags, records []T) []T {
+	f.matched = len(records)
 	if !f.all && len(records) > f.limit {
 		f.hasMore = true
 		return records[:f.limit]

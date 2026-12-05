@@ -121,8 +121,7 @@ func TestFailuresNameTheirCategory(t *testing.T) {
 }
 
 // TestFailuresUseArgumentNames rewrites the flags a command's message
-// names into the tool's argument names, keeps unknown flags, and leaves a
-// quoted ynab command line as written.
+// names into the tool's argument names and keeps unknown flags.
 func TestFailuresUseArgumentNames(t *testing.T) {
 	fund := compiledTool(t, "months fund")
 	update := compiledTool(t, "categories update")
@@ -134,8 +133,6 @@ func TestFailuresUseArgumentNames(t *testing.T) {
 		{fund, "give categories or --all-underfunded, not both", "give categories or all_underfunded, not both"},
 		{fund, "no money moved: ready to assign has $5.00 available in 2026-11, less than the $9.00 needed; fund fewer categories, or take it from another source with --from; --force takes it anyway and leaves ready to assign negative",
 			"no money moved: ready to assign has $5.00 available in 2026-11, less than the $9.00 needed; fund fewer categories, or take it from another source with from; force takes it anyway and leaves ready to assign negative"},
-		{fund, "write 2 of 2: boom; 1 write already applied, reverse with: ynab months assign c1 5.00 --subtract --plan p --month 2026-11 --allow-writes; --from was ignored",
-			"write 2 of 2: boom; 1 write already applied, reverse with: ynab months assign c1 5.00 --subtract --plan p --month 2026-11 --allow-writes; from was ignored"},
 		{update, "--target-frequency requires --target", "target_frequency requires target_amount"},
 		{update, "--unknown-flag stays", "--unknown-flag stays"},
 	}
@@ -172,30 +169,82 @@ func TestResultsCarrySummaryNoticesAndPartialRecords(t *testing.T) {
 }
 
 // TestLargeWriteResultsListWhatTheTextLeavesOut checks that a write whose
-// records do not fit the text budget keeps the records that fit and names
-// the rest by id, while the structured result keeps every record.
+// records do not fit the text budget keeps the records that fit: a real
+// write names the first 20 left out by id, and a dry run says which offset
+// pages the rest of the preview. The structured result keeps every record.
 func TestLargeWriteResultsListWhatTheTextLeavesOut(t *testing.T) {
 	approve := compiledTool(t, "transactions approve")
-	run := &mcpRun{note: runNote{summary: "approved 120 transactions"}}
-	var ids []string
-	for i := range 120 {
-		id := fmt.Sprintf("t%03d", i)
-		ids = append(ids, id)
-		fmt.Fprintf(&run.stdout, `{"id":%q,"memo":%q,"approved":true}`+"\n", id, strings.Repeat("m", 200))
+	newRun := func() *mcpRun {
+		run := &mcpRun{note: runNote{summary: "approved 120 transactions"}}
+		for i := range 120 {
+			fmt.Fprintf(&run.stdout, `{"id":"t%03d","memo":%q,"approved":true}`+"\n", i, strings.Repeat("m", 200))
+		}
+		return run
 	}
-	result := approve.result(mcpCall{}, run)
-	if got := len(result.StructuredContent.(mcpResult).Records); got != 120 {
-		t.Fatalf("structured result has %d records, want 120", got)
-	}
-	text := result.Content[0].(*mcp.TextContent).Text
-	var cut struct {
+	type cut struct {
 		Records    []json.RawMessage `json:"records"`
 		OmittedIDs []string          `json:"omittedIds"`
+		Notices    []string          `json:"notices"`
 	}
-	if err := json.Unmarshal([]byte(text), &cut); err != nil {
+	read := func(result *mcp.CallToolResult) (cut, string) {
+		t.Helper()
+		if got := len(result.StructuredContent.(mcpResult).Records); got != 120 {
+			t.Fatalf("structured result has %d records, want 120", got)
+		}
+		text := result.Content[0].(*mcp.TextContent).Text
+		var got cut
+		if err := json.Unmarshal([]byte(text), &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(text) > mcpTextBudget || len(got.Records) == 0 {
+			t.Fatalf("text of %d bytes keeps %d records; want under %d bytes with some", len(text), len(got.Records), mcpTextBudget)
+		}
+		return got, text
+	}
+
+	written, _ := read(approve.result(mcpCall{}, newRun()))
+	kept := len(written.Records)
+	var want []string
+	for i := kept; i < kept+20; i++ {
+		want = append(want, fmt.Sprintf("t%03d", i))
+	}
+	if !slices.Equal(written.OmittedIDs, want) {
+		t.Errorf("a write's text omits %v, want the first 20 left out: %v", written.OmittedIDs, want)
+	}
+
+	preview, _ := read(approve.result(mcpCall{dryRun: true}, newRun()))
+	notice := fmt.Sprintf("This text holds %d of the 120 preview records, to stay under %d bytes. Call again with the same arguments and offset %d for the rest of the preview.", kept, mcpTextBudget, kept)
+	if preview.OmittedIDs != nil || !slices.Contains(preview.Notices, notice) {
+		t.Errorf("a dry run's text = %d records, omittedIds %v, notices %q; want no ids and the notice %q", len(preview.Records), preview.OmittedIDs, preview.Notices, notice)
+	}
+}
+
+// TestALongRecordShortensItsArraysInTheText checks that one record too
+// long for the text budget keeps its fields and shortens its longest
+// array, naming it with both counts, while structuredContent keeps all.
+func TestALongRecordShortensItsArraysInTheText(t *testing.T) {
+	status := compiledTool(t, "plans status")
+	run := &mcpRun{}
+	var entries []string
+	for i := range 300 {
+		entries = append(entries, fmt.Sprintf(`{"id":"c%03d","name":"Category number %d","group":"Group","amount":1.00}`, i, i))
+	}
+	fmt.Fprintf(&run.stdout, `{"records":[{"month":"2026-11","overspent":[],"underfunded":[%s]}],"hasMore":false}`, strings.Join(entries, ","))
+	result := status.result(mcpCall{}, run)
+	text := result.Content[0].(*mcp.TextContent).Text
+	var got struct {
+		Records []struct {
+			Month       string            `json:"month"`
+			Underfunded []json.RawMessage `json:"underfunded"`
+		} `json:"records"`
+		Notices []string `json:"notices"`
+	}
+	if err := json.Unmarshal([]byte(text), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(text) > mcpTextBudget || len(cut.Records) == 0 || !slices.Equal(cut.OmittedIDs, ids[len(cut.Records):]) {
-		t.Errorf("text of %d bytes keeps %d records and omits %v; want under %d bytes with the rest of %v", len(text), len(cut.Records), cut.OmittedIDs, mcpTextBudget, ids)
+	shown := len(got.Records[0].Underfunded)
+	notice := fmt.Sprintf("To stay under %d bytes, this text shortens records[0].underfunded to %d of 300 entries; structuredContent has every entry.", mcpTextBudget, shown)
+	if len(text) > mcpTextBudget || got.Records[0].Month != "2026-11" || shown == 0 || shown >= 300 || !slices.Equal(got.Notices, []string{notice}) {
+		t.Errorf("text of %d bytes keeps %d entries with notices %q; want under %d bytes and the notice %q", len(text), shown, got.Notices, mcpTextBudget, notice)
 	}
 }

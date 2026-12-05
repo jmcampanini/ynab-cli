@@ -40,6 +40,8 @@ const (
 type mcpResult struct {
 	Summary    string            `json:"summary,omitempty"`
 	Details    any               `json:"details,omitempty"`
+	Matched    *int              `json:"matched,omitempty"`
+	Returned   *int              `json:"returned,omitempty"`
 	HasMore    *bool             `json:"hasMore,omitempty"`
 	NextOffset *int              `json:"nextOffset,omitempty"`
 	OmittedIDs []string          `json:"omittedIds,omitempty"`
@@ -51,6 +53,8 @@ type mcpResult struct {
 type mcpCall struct {
 	args   []string
 	offset int
+	limit  int
+	dryRun bool
 }
 
 // commandLine validates the arguments and turns them into the command's
@@ -82,7 +86,8 @@ func (s mcpSpec) commandLine(raw json.RawMessage, server []string) (mcpCall, err
 	}
 	var operands []string
 	var set []string
-	limit, all := config.DefaultMCPRecordLimit, false
+	call.limit = config.DefaultMCPRecordLimit
+	all := false
 	for _, param := range s.params {
 		value, ok := given[param.name]
 		if !ok || string(value) == "null" {
@@ -98,13 +103,14 @@ func (s mcpSpec) commandLine(raw json.RawMessage, server []string) (mcpCall, err
 		set = append(set, param.name)
 		switch {
 		case param.operand:
-			operands = values
+			operands = append(operands, values...)
 		case param.name == offsetArg:
 			call.offset, _ = strconv.Atoi(values[0])
 		case param.flag == "limit":
-			limit, _ = strconv.Atoi(values[0])
+			call.limit, _ = strconv.Atoi(values[0])
 		default:
 			all = all || param.flag == "all"
+			call.dryRun = call.dryRun || param.flag == "dry-run"
 			for _, value := range values {
 				call.args = append(call.args, "--"+param.flag+"="+value)
 			}
@@ -121,8 +127,11 @@ func (s mcpSpec) commandLine(raw json.RawMessage, server []string) (mcpCall, err
 			return mcpCall{}, fmt.Errorf("%s cannot be combined; give one", strings.Join(both, " and "))
 		}
 	}
+	if s.bulk && call.offset > 0 && !call.dryRun {
+		return mcpCall{}, errors.New("offset pages a dry-run preview; set dry_run, or leave offset out")
+	}
 	if s.collection && !all {
-		call.args = append(call.args, "--limit="+strconv.Itoa(call.offset+limit))
+		call.args = append(call.args, "--limit="+strconv.Itoa(call.offset+call.limit))
 	}
 	call.args = append(call.args, "--")
 	call.args = append(call.args, operands...)
@@ -157,7 +166,7 @@ func (s mcpSpec) result(call mcpCall, run *mcpRun) *mcp.CallToolResult {
 	records, hasMore, parseErr := s.records(run.stdout.Bytes())
 	notices := run.notices()
 	if run.err != nil {
-		text := fmt.Sprintf("%s: %s", errorCategory(run.err), s.argumentWords(run.err.Error()))
+		text := fmt.Sprintf("%s: %s", errorCategory(run.err), s.argumentWords(s.toolCalls(run.err.Error())))
 		if len(records) > 0 && parseErr == nil {
 			text += "\nRecords the command applied before the failure:\n" + compactJSON(records)
 		}
@@ -170,48 +179,156 @@ func (s mcpSpec) result(call mcpCall, run *mcpRun) *mcp.CallToolResult {
 		return errorResult(fmt.Sprintf("%s: the command's output could not be read: %v", errRejected, parseErr))
 	}
 
-	result := mcpResult{Summary: run.note.summary, Details: run.note.details, Notices: notices, Records: records[min(call.offset, len(records)):]}
+	records = records[min(call.offset, len(records)):]
+	if records, parseErr = s.briefRecords(records); parseErr != nil {
+		return errorResult(fmt.Sprintf("%s: the command's output could not be read: %v", errRejected, parseErr))
+	}
+	result := mcpResult{Summary: run.note.summary, Details: run.note.details, Notices: notices, Records: records}
 	if s.collection {
-		result.HasMore = &hasMore
-		if hasMore {
-			next := call.offset + len(result.Records)
+		returned := len(records)
+		result.Matched, result.Returned, result.HasMore = run.note.matched, &returned, &hasMore
+		if hasMore && call.limit > 0 {
+			next := call.offset + len(records)
 			result.NextOffset = &next
 			result.Notices = append(result.Notices, fmt.Sprintf("More records match than were returned. Call again with offset %d for the next page, or narrow the filters.", next))
 		}
 	}
 	return &mcp.CallToolResult{
-		Content:           []mcp.Content{&mcp.TextContent{Text: s.textCopy(result, call.offset)}},
+		Content:           []mcp.Content{&mcp.TextContent{Text: s.textCopy(result, call)}},
 		StructuredContent: result,
 	}
 }
 
+// briefRecords drops the fields the tool leaves out of each record,
+// keeping the rest in the command's order.
+func (s mcpSpec) briefRecords(records []json.RawMessage) ([]json.RawMessage, error) {
+	if len(s.brief) == 0 {
+		return records, nil
+	}
+	brief := make([]json.RawMessage, len(records))
+	for i, record := range records {
+		node, err := parseJSONNode(record)
+		if err != nil {
+			return nil, err
+		}
+		for _, path := range s.brief {
+			node.drop(strings.Split(path, "."))
+		}
+		if brief[i], err = json.Marshal(node); err != nil {
+			return nil, err
+		}
+	}
+	return brief, nil
+}
+
+// omittedIDLimit is the most ids a text copy lists for the records it
+// leaves out of a write's result.
+const omittedIDLimit = 20
+
 // textCopy is the result as JSON text. Past mcpTextBudget it keeps the
 // records that fit and says how to reach the rest: the next offset for a
-// collection, or the ids left out for a write.
-func (s mcpSpec) textCopy(result mcpResult, offset int) string {
+// collection or a dry-run preview, or the first ids left out for a write.
+// When one record is still too long, it shortens the longest arrays
+// inside the records and details, and says which.
+func (s mcpSpec) textCopy(result mcpResult, call mcpCall) string {
 	text := compactJSON(result)
 	if len(text) <= mcpTextBudget {
 		return text
 	}
 	all := result.Records
-	for kept := len(all) - 1; kept >= 0; kept-- {
-		trimmed := result
-		trimmed.Records = all[:kept]
-		trimmed.Notices = slices.Clone(result.Notices)
-		if s.collection {
-			more, next := true, offset+kept
-			trimmed.HasMore, trimmed.NextOffset = &more, &next
-			trimmed.Notices = append(slices.DeleteFunc(trimmed.Notices, func(notice string) bool { return strings.HasPrefix(notice, "More records match") }),
-				fmt.Sprintf("This text holds %d of the %d records returned, to stay under %d bytes; structuredContent has them all. Call again with offset %d for the rest.", kept, len(all), mcpTextBudget, next))
-		} else {
-			trimmed.OmittedIDs = recordIDs(all[kept:])
-			trimmed.Notices = append(trimmed.Notices, fmt.Sprintf("This text holds %d of the %d records the write returned, to stay under %d bytes; structuredContent has them all, and omittedIds lists the rest.", kept, len(all), mcpTextBudget))
+	if s.collection || s.bulk {
+		for kept := len(all) - 1; kept >= 1; kept-- {
+			if text = compactJSON(s.keepRecords(result, kept, call)); len(text) <= mcpTextBudget {
+				return text
+			}
 		}
-		if text = compactJSON(trimmed); len(text) <= mcpTextBudget {
-			return text
+		if len(all) > 1 {
+			result = s.keepRecords(result, 1, call)
 		}
 	}
-	return text
+	if text, ok := shortenArrays(result); ok || !(s.collection || s.bulk) {
+		return text
+	}
+	return compactJSON(s.keepRecords(result, 0, call))
+}
+
+// keepRecords is the result with only its first kept records, and a
+// notice saying how to reach the rest.
+func (s mcpSpec) keepRecords(result mcpResult, kept int, call mcpCall) mcpResult {
+	all := result.Records
+	trimmed := result
+	trimmed.Records = all[:kept]
+	trimmed.Notices = slices.DeleteFunc(slices.Clone(result.Notices), func(notice string) bool { return strings.HasPrefix(notice, "More records match") })
+	next := call.offset + kept
+	switch {
+	case s.collection:
+		more := true
+		trimmed.Returned, trimmed.HasMore, trimmed.NextOffset = &kept, &more, &next
+		trimmed.Notices = append(trimmed.Notices, fmt.Sprintf("This text holds %d of the %d records returned, to stay under %d bytes. Call again with offset %d for the rest.", kept, len(all), mcpTextBudget, next))
+	case call.dryRun:
+		trimmed.Notices = append(trimmed.Notices, fmt.Sprintf("This text holds %d of the %d preview records, to stay under %d bytes. Call again with the same arguments and offset %d for the rest of the preview.", kept, len(all), mcpTextBudget, next))
+	default:
+		omitted := recordIDs(all[kept:])
+		trimmed.OmittedIDs = omitted[:min(len(omitted), omittedIDLimit)]
+		trimmed.Notices = append(trimmed.Notices, fmt.Sprintf("This text holds %d of the %d records the write changed, to stay under %d bytes; omittedIds lists the first %d left out. The get and list tools show them as stored.", kept, len(all), mcpTextBudget, len(trimmed.OmittedIDs)))
+	}
+	return trimmed
+}
+
+// shortenArrays halves the longest array inside the records and details
+// until the text fits, and adds a notice naming each array shortened. It
+// reports whether the text fits.
+func shortenArrays(result mcpResult) (string, bool) {
+	root, err := parseJSONNode(json.RawMessage(compactJSON(result)))
+	if err != nil {
+		return compactJSON(result), false
+	}
+	notices := root.field("notices")
+	if notices == nil {
+		root.keys, root.values = append(root.keys, "notices"), append(root.values, &jsonNode{kind: '['})
+		notices = root.field("notices")
+	}
+	before := len(notices.values)
+	originals, nodes := map[string]int{}, map[string]*jsonNode{}
+	var order []string
+	for {
+		var longest *jsonNode
+		path := ""
+		for _, key := range []string{"details", "records"} {
+			if node := root.field(key); node != nil {
+				found, at := node.longestArray(key)
+				if key == "records" && found == node {
+					found, at = nil, ""
+					for i, record := range node.values {
+						if inner, innerAt := record.longestArray(fmt.Sprintf("records[%d]", i)); inner != nil && (found == nil || len(inner.values) > len(found.values)) {
+							found, at = inner, innerAt
+						}
+					}
+				}
+				if found != nil && (longest == nil || len(found.values) > len(longest.values)) {
+					longest, path = found, at
+				}
+			}
+		}
+		if longest == nil || len(longest.values) < 2 {
+			text, _ := json.Marshal(root)
+			return string(text), false
+		}
+		if _, seen := originals[path]; !seen {
+			originals[path], nodes[path] = len(longest.values), longest
+			order = append(order, path)
+		}
+		longest.values = longest.values[:len(longest.values)/2]
+		var parts []string
+		for _, at := range order {
+			parts = append(parts, fmt.Sprintf("%s to %d of %d entries", at, len(nodes[at].values), originals[at]))
+		}
+		notice, _ := json.Marshal(fmt.Sprintf("To stay under %d bytes, this text shortens %s; structuredContent has every entry.", mcpTextBudget, strings.Join(parts, ", ")))
+		notices.values = append(notices.values[:before], &jsonNode{raw: notice})
+		if text, _ := json.Marshal(root); len(text) <= mcpTextBudget {
+			return string(text), true
+		}
+	}
 }
 
 // recordIDs are the id fields of records, in order.
@@ -291,14 +408,13 @@ var (
 	validationWords = strings.NewReplacer("validating root: ", "", "validating /properties/", "")
 	schemaNumber    = regexp.MustCompile(`(-?\d+)(?:/1|\.0+)\b`)
 	flagMention     = regexp.MustCompile(`--[a-z][a-z0-9-]*`)
-	// cliCommand matches a pasted ynab command line, such as the
-	// reversal a failed month write names, which must keep its flags.
-	cliCommand = regexp.MustCompile(`ynab [a-z][^&;]*`)
+	// cliCommand matches a ynab command line in a message, such as each
+	// reversal a failed month write names, joined by " && ".
+	cliCommand = regexp.MustCompile(`ynab [a-z][^&;]*[^&;\s]`)
 )
 
 // argumentWords rewrites the flags a command's message names as this
-// tool's argument names, so the agent reads the words it can send. A
-// quoted ynab command line keeps its flags.
+// tool's argument names, so the agent reads the words it can send.
 func (s mcpSpec) argumentWords(message string) string {
 	names := map[string]string{}
 	for _, param := range s.params {
@@ -306,12 +422,11 @@ func (s mcpSpec) argumentWords(message string) string {
 			names["--"+param.flag] = param.name
 		}
 	}
-	keep := cliCommand.FindAllStringIndex(message, -1)
 	var out strings.Builder
 	last := 0
 	for _, match := range flagMention.FindAllStringIndex(message, -1) {
 		name, ok := names[message[match[0]:match[1]]]
-		if !ok || slices.ContainsFunc(keep, func(span []int) bool { return span[0] <= match[0] && match[1] <= span[1] }) {
+		if !ok {
 			continue
 		}
 		out.WriteString(message[last:match[0]])
@@ -334,4 +449,136 @@ func compactJSON(value any) string {
 		return fmt.Sprintf("%v", value)
 	}
 	return strings.TrimSuffix(buffer.String(), "\n")
+}
+
+// toolCalls rewrites each ynab command line in a command's message as
+// the tool call that does the same, such as the reversals a failed month
+// write names, so an agent is never told to run a shell command. Flags
+// the server owns are dropped, and calls joined by && read ", then".
+func (s mcpSpec) toolCalls(message string) string {
+	message = cliCommand.ReplaceAllStringFunc(message, func(line string) string {
+		call, err := s.catalog.toolCall(line)
+		if err != nil {
+			return line
+		}
+		return call
+	})
+	return strings.ReplaceAll(message, "} && ", "}, then ")
+}
+
+// mcpCatalog is every compiled tool by its command path, so one tool's
+// message can name another.
+type mcpCatalog map[string]mcpSpec
+
+// toolCall is the tool call a ynab command line makes, written as the
+// tool name and its arguments as JSON.
+func (c mcpCatalog) toolCall(line string) (string, error) {
+	words, err := shellWords(line)
+	if err != nil {
+		return "", err
+	}
+	words = words[1:]
+	var spec mcpSpec
+	found := false
+	for n := len(words); n > 0 && !found; n-- {
+		spec, found = c[strings.Join(words[:n], " ")]
+		if found {
+			words = words[n:]
+		}
+	}
+	if !found {
+		return "", fmt.Errorf("no tool runs %q", line)
+	}
+	byFlag := map[string]mcpParam{}
+	var operandParams []mcpParam
+	for _, param := range spec.params {
+		if param.operand {
+			operandParams = append(operandParams, param)
+		} else if param.flag != "" {
+			byFlag[param.flag] = param
+		}
+	}
+	values := map[string][]string{}
+	var operands []string
+	for i := 0; i < len(words); i++ {
+		name, ok := strings.CutPrefix(words[i], "--")
+		if !ok {
+			operands = append(operands, words[i])
+			continue
+		}
+		name, value, hasValue := strings.Cut(name, "=")
+		param, known := byFlag[name]
+		_, isSwitch := param.value.(switchValue)
+		if !hasValue && !isSwitch && !slices.Contains([]string{"allow-writes", "dry-run"}, name) {
+			if i++; i >= len(words) {
+				return "", fmt.Errorf("--%s has no value", name)
+			}
+			value = words[i]
+		}
+		switch {
+		case known:
+			values[param.name] = append(values[param.name], value)
+		case slices.Contains(serverOwnedFlags, name):
+		default:
+			return "", fmt.Errorf("%s has no argument for --%s", spec.tool.Name, name)
+		}
+	}
+	for i, param := range operandParams {
+		switch {
+		case i >= len(operands):
+		case i == len(operandParams)-1:
+			values[param.name] = operands[i:]
+		default:
+			values[param.name] = operands[i : i+1]
+		}
+	}
+
+	var args []string
+	for _, param := range spec.params {
+		given, ok := values[param.name]
+		if !ok {
+			continue
+		}
+		encoded, err := param.value.jsonValue(given)
+		if err != nil {
+			return "", err
+		}
+		key, _ := json.Marshal(param.name)
+		args = append(args, string(key)+":"+encoded)
+	}
+	return spec.tool.Name + " {" + strings.Join(args, ",") + "}", nil
+}
+
+// shellWords splits a command line into words, honoring single and double
+// quotes.
+func shellWords(line string) ([]string, error) {
+	var words []string
+	var word strings.Builder
+	quote, inWord := rune(0), false
+	for _, r := range line {
+		switch {
+		case quote != 0 && r == quote:
+			quote = 0
+		case quote != 0:
+			word.WriteRune(r)
+		case r == '\'' || r == '"':
+			quote, inWord = r, true
+		case r == ' ' || r == '\t':
+			if inWord {
+				words = append(words, word.String())
+				word.Reset()
+				inWord = false
+			}
+		default:
+			word.WriteRune(r)
+			inWord = true
+		}
+	}
+	if quote != 0 {
+		return nil, errors.New("unclosed quote")
+	}
+	if inWord {
+		words = append(words, word.String())
+	}
+	return words, nil
 }

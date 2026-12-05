@@ -12,6 +12,9 @@ import (
 type runNote struct {
 	summary string
 	details any
+	// matched is how many records a listing matched before --limit cut
+	// them; nil when the command lists nothing.
+	matched *int
 }
 
 type runNoteKey struct{}
@@ -42,5 +45,13 @@ func noteSummary(cmd *cobra.Command, summary string) {
 func noteDetails(cmd *cobra.Command, details any) {
 	if note := noteFor(cmd); note != nil {
 		note.details = details
+	}
+}
+
+// noteMatched hands a caller the number of records a listing matched
+// before --limit cut them.
+func noteMatched(cmd *cobra.Command, matched int) {
+	if note := noteFor(cmd); note != nil {
+		note.matched = &matched
 	}
 }

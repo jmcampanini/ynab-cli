@@ -41,6 +41,11 @@ func mcpSpecs(deps dependencies) ([]mcpSpec, error) {
 		}
 		specs = append(specs, spec)
 	}
+	catalog := mcpCatalog{}
+	for i := range specs {
+		specs[i].catalog = catalog
+		catalog[strings.Join(specs[i].path, " ")] = specs[i]
+	}
 	return specs, nil
 }
 
