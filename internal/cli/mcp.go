@@ -14,6 +14,7 @@ import (
 
 	"github.com/jmcampanini/ynab-cli/internal/config"
 	"github.com/jmcampanini/ynab-cli/internal/selection"
+	"github.com/jmcampanini/ynab-cli/internal/ynab"
 	"github.com/spf13/cobra"
 )
 
@@ -64,7 +65,9 @@ schema describes its record fields from 'ynab help output-formats'.
 
 Once listening, the server writes "serving plan NAME on URL" to stderr,
 then one line per tool call: the tool, the protocol revision, ok or the
-error category, and the duration. It runs until interrupted, then exits 0.
+error category, and the duration. It runs until interrupted, then lets
+calls in flight finish for up to ` + fmt.Sprint(mcpShutdownGrace) + `, one request's timeout and a
+margin, logs each call it had to cut, and exits 0.
 
 Tool exposure: declaring all ` + fmt.Sprint(len(mcpExposedPaths())) + ` tools to a model sends their
 schemas with every request, which costs more than most sessions use.
@@ -107,7 +110,7 @@ them leaves no reference to a missing tool.
 			if err != nil {
 				return err
 			}
-			server, err := newMCPServer(a.deps, plan, path, cmd.ErrOrStderr())
+			server, calls, err := newMCPServer(a.deps, plan, path, cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -116,7 +119,13 @@ them leaves no reference to a missing tool.
 				return err
 			}
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "serving plan %q on http://%s%s\n", plan.Name, listener.Addr(), mcpEndpoint)
-			return serve(cmd.Context(), &http.Server{Handler: mcpHandler(server), ReadHeaderTimeout: 10 * time.Second}, listener)
+			httpServer := &http.Server{
+				Handler:           mcpHandler(server),
+				ReadHeaderTimeout: 10 * time.Second,
+				ReadTimeout:       30 * time.Second,
+				IdleTimeout:       2 * time.Minute,
+			}
+			return serve(cmd.Context(), httpServer, listener, mcpShutdownGrace, calls.cut)
 		}),
 	}
 	command.Flags().StringVar(&listen, "listen", "", "Address to listen on, host:port")
@@ -125,21 +134,27 @@ them leaves no reference to a missing tool.
 	return command
 }
 
+// mcpShutdownGrace is how long a shutdown lets calls in flight finish:
+// one API request's timeout and a little more, since a call that is past
+// it is waiting on a request that will fail anyway.
+const mcpShutdownGrace = ynab.RequestTimeout + 5*time.Second
+
 // serve runs the HTTP server until the context ends, then shuts it down,
-// letting calls in flight finish for a few seconds before closing every
-// connection.
-func serve(ctx context.Context, server *http.Server, listener net.Listener) error {
+// letting calls in flight finish for up to grace before closing every
+// connection; cut is told first which calls it is about to stop.
+func serve(ctx context.Context, server *http.Server, listener net.Listener, grace time.Duration, cut func()) error {
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
 	select {
 	case err := <-failed:
 		return err
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutdown, cancel := context.WithTimeout(context.Background(), grace)
 		defer cancel()
 		if err := server.Shutdown(shutdown); !errors.Is(err, context.DeadlineExceeded) {
 			return err
 		}
+		cut()
 		return server.Close()
 	}
 }

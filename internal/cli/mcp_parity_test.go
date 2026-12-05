@@ -2,9 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -418,5 +420,79 @@ func TestPlansGetReadsThePlanFresh(t *testing.T) {
 	}
 	if after := modified(); after == before {
 		t.Errorf("plans_get still reports last_modified_on %s after a write", after)
+	}
+}
+
+// TestAnUnsupportedRevisionGetsAJSONRPCError checks that a request naming
+// a protocol revision the server does not speak gets the JSON-RPC
+// UnsupportedProtocolVersionError with the revisions it does speak.
+func TestAnUnsupportedRevisionGetsAJSONRPCError(t *testing.T) {
+	f := newMCPFixture(t, "")
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	for _, version := range []string{"2024-01-01", "2099-01-01"} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.url, strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Accept", "application/json, text/event-stream")
+		request.Header.Set("MCP-Protocol-Version", version)
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reply struct {
+			ID    int `json:"id"`
+			Error struct {
+				Code int `json:"code"`
+				Data struct {
+					Supported []string `json:"supported"`
+				} `json:"data"`
+			} `json:"error"`
+		}
+		err = json.NewDecoder(response.Body).Decode(&reply)
+		_ = response.Body.Close()
+		if err != nil || response.StatusCode != http.StatusBadRequest || reply.ID != 7 || reply.Error.Code != -32022 || !slices.Contains(reply.Error.Data.Supported, "2026-07-28") {
+			t.Errorf("version %s: status %d, reply %+v, decode error %v", version, response.StatusCode, reply, err)
+		}
+	}
+}
+
+// TestShutdownLetsCallsFinishAndNamesTheOnesItCuts checks that a shutdown
+// waits for a call in flight within the grace period, and past it closes
+// the connection after reporting the cut.
+func TestShutdownLetsCallsFinishAndNamesTheOnesItCuts(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		work    time.Duration
+		wantCut bool
+	}{{"finishes", 20 * time.Millisecond, false}, {"cut", time.Second, true}} {
+		t.Run(test.name, func(t *testing.T) {
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			started := make(chan struct{})
+			server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				close(started)
+				select {
+				case <-time.After(test.work):
+				case <-r.Context().Done():
+				}
+			})}
+			ctx, stop := context.WithCancel(t.Context())
+			cut := false
+			done := make(chan error, 1)
+			go func() { done <- serve(ctx, server, listener, 200*time.Millisecond, func() { cut = true }) }()
+			go func() { _, _ = http.Get("http://" + listener.Addr().String()) }()
+			<-started
+			stop()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if cut != test.wantCut {
+				t.Errorf("cut = %t, want %t", cut, test.wantCut)
+			}
+		})
 	}
 }

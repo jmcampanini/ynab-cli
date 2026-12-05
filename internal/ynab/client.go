@@ -20,6 +20,10 @@ import (
 // DefaultBaseURL is the production API root.
 const DefaultBaseURL = "https://api.ynab.com/v1"
 
+// RequestTimeout is how long one request may take, from connecting to the
+// last byte of the answer, unless HTTPClient says otherwise.
+const RequestTimeout = 30 * time.Second
+
 // maxErrorBody bounds how much of an unexpected response is read for the
 // error message.
 const maxErrorBody = 4096
@@ -167,7 +171,7 @@ func (c *Client) send(ctx context.Context, method, path string, payload []byte) 
 
 	httpClient := c.HTTPClient
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
+		httpClient = &http.Client{Timeout: RequestTimeout}
 	}
 	response, err := httpClient.Do(request)
 	if err != nil {

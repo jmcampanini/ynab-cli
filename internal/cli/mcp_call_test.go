@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jmcampanini/ynab-cli/internal/status"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
@@ -289,7 +290,7 @@ func TestCommandLinesInMessagesBecomeToolCalls(t *testing.T) {
 // internal_error result, logs the stack, and leaves the server serving.
 func TestAPanickingCommandBecomesAnErrorResult(t *testing.T) {
 	var log bytes.Buffer
-	s := &mcpServer{deps: dependencies{}, log: &callLog{w: &log}}
+	s := &mcpServer{deps: dependencies{}, log: &callLog{w: &log}, running: map[*mcp.CallToolRequest]time.Time{}}
 	status := compiledTool(t, "plans status")
 	request := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "plans_status", Arguments: json.RawMessage(`{}`)}}
 	for range 2 {
