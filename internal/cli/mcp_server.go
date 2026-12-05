@@ -141,8 +141,8 @@ Results: summary, details (the summary's numbers), matched and returned counts, 
 Errors set isError, and their text starts with a category:
 - %s: fix the arguments and call again; nothing was sent.
 - %s: the request was refused, such as a name that matches nothing or a write its checks stopped; the message says what changed (usually nothing) and what to do instead.
-- %s: the YNAB API failed or refused the request; the message says whether to retry.
-A write that fails partway lists what it applied and the tool calls that reverse it.`,
+- %s: the YNAB API failed or refused the request; the message says whether to retry. When it says the outcome is unknown, a write may have been applied: read the records it would change with a get or list tool before retrying.
+A write that fails partway lists what it applied; a month write also gives the tool calls that reverse it.`,
 		plan.Name, currency, plan.ID, mcpTextBudget, errInvalidArguments, errRejected, errAPI)
 }
 

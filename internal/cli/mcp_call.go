@@ -392,10 +392,11 @@ func (r *mcpRun) notices() []string {
 func errorCategory(err error) string {
 	var apiErr *ynab.Error
 	var urlErr *url.Error
+	var unknown *ynab.OutcomeUnknownError
 	switch {
 	case status.Code(err) == status.ExitUsage:
 		return errInvalidArguments
-	case errors.As(err, &apiErr), errors.As(err, &urlErr):
+	case errors.As(err, &apiErr), errors.As(err, &urlErr), errors.As(err, &unknown):
 		return errAPI
 	}
 	return errRejected

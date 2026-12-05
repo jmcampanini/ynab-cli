@@ -112,6 +112,7 @@ func TestFailuresNameTheirCategory(t *testing.T) {
 		{status.CommandFailure(&ynab.Error{Status: 429}), errAPI},
 		{status.CommandFailure(&url.Error{Op: "Get", URL: "http://x", Err: errors.New("connection refused")}), errAPI},
 		{status.CommandFailure(errors.Join(errors.New("batch 2 of 2 failed"), &ynab.Error{Status: 500})), errAPI},
+		{status.CommandFailure(&ynab.OutcomeUnknownError{Method: "POST", Path: "/plans/p/payees", Err: errors.New("decode response")}), errAPI},
 	}
 	for _, test := range tests {
 		if got := errorCategory(test.err); got != test.want {

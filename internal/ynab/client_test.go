@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func serve(t *testing.T, status int, body string, seen *http.Request) *Client {
@@ -162,5 +163,39 @@ func TestWriteAnswersWithoutTheRecordFail(t *testing.T) {
 	}
 	if _, err := client.CreateTransaction(t.Context(), "p1", SaveTransaction{}); err == nil || !strings.Contains(err.Error(), "returned no record") {
 		t.Errorf("CreateTransaction() without a record = %v", err)
+	}
+}
+
+// TestAWriteWithoutAnAnswerHasAnUnknownOutcome checks that a write that
+// timed out, or whose answer could not be read, is an OutcomeUnknownError
+// that says so, while a read that timed out and a write that never
+// connected are ordinary failures.
+func TestAWriteWithoutAnAnswerHasAnUnknownOutcome(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+	}))
+	t.Cleanup(slow.Close)
+	client := &Client{BaseURL: slow.URL, Token: "t", HTTPClient: &http.Client{Timeout: 50 * time.Millisecond}}
+	var unknown *OutcomeUnknownError
+
+	_, err := client.CreatePayee(t.Context(), "p1", "Bike Shop")
+	if !errors.As(err, &unknown) || !strings.Contains(err.Error(), "timed out after 50ms") || !strings.Contains(err.Error(), "the outcome of POST /plans/p1/payees is unknown") {
+		t.Errorf("timed-out write = %v, want an unknown outcome", err)
+	}
+	if _, err := client.Payees(t.Context(), "p1"); err == nil || errors.As(err, &unknown) {
+		t.Errorf("timed-out read = %v, want an ordinary failure", err)
+	}
+
+	garbled := serve(t, http.StatusCreated, "not json", nil)
+	if _, err := garbled.CreatePayee(t.Context(), "p1", "Bike Shop"); !errors.As(err, &unknown) {
+		t.Errorf("unreadable answer to a write = %v, want an unknown outcome", err)
+	}
+
+	closed := httptest.NewServer(http.NotFoundHandler())
+	base := closed.URL
+	closed.Close()
+	refused := &Client{BaseURL: base, Token: "t"}
+	if _, err := refused.CreatePayee(t.Context(), "p1", "Bike Shop"); err == nil || errors.As(err, &unknown) {
+		t.Errorf("write that never connected = %v, want an ordinary failure", err)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"time"
@@ -75,7 +76,12 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 		Data json.RawMessage `json:"data"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&envelope); err != nil {
-		return fmt.Errorf("decode response from %s: %w", path, err)
+		err = fmt.Errorf("decode response from %s: %w", path, err)
+		if method != http.MethodGet {
+			// The API accepted the write, but what it stored is unknown.
+			return &OutcomeUnknownError{Method: method, Path: path, Err: err}
+		}
+		return err
 	}
 	if err := json.Unmarshal(envelope.Data, out); err != nil {
 		return fmt.Errorf("decode response from %s: %w", path, err)
@@ -144,12 +150,43 @@ func (c *Client) send(ctx context.Context, method, path string, payload []byte) 
 	if err != nil {
 		var urlErr *url.Error
 		if errors.As(err, &urlErr) && urlErr.Timeout() {
-			return nil, fmt.Errorf("request %s timed out after 30s", path)
+			err = fmt.Errorf("request %s timed out: %w", path, err)
+			if httpClient.Timeout > 0 {
+				err = fmt.Errorf("request %s timed out after %s: %w", path, httpClient.Timeout, urlErr)
+			}
+		} else {
+			err = fmt.Errorf("request %s: %w", path, err)
 		}
-		return nil, fmt.Errorf("request %s: %w", path, err)
+		if method != http.MethodGet && !neverSent(err) {
+			return nil, &OutcomeUnknownError{Method: method, Path: path, Err: err}
+		}
+		return nil, err
 	}
 	return response, nil
 }
+
+// neverSent reports whether a request failed before it could reach the
+// API: the connection was never made.
+func neverSent(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
+}
+
+// OutcomeUnknownError is a write that may have reached the API without its
+// answer arriving: the request timed out, the connection broke, or the
+// response could not be read. The change may or may not have been
+// applied.
+type OutcomeUnknownError struct {
+	Method string
+	Path   string
+	Err    error
+}
+
+func (e *OutcomeUnknownError) Error() string {
+	return fmt.Sprintf("%v; the outcome of %s %s is unknown, so the change may or may not have been applied: read the records it would change before retrying", e.Err, e.Method, e.Path)
+}
+
+func (e *OutcomeUnknownError) Unwrap() error { return e.Err }
 
 // decodeError maps a non-2xx response to *Error. A body that is not the
 // documented error envelope still yields an *Error carrying the status.
