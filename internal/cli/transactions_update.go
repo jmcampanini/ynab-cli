@@ -25,15 +25,16 @@ removes the flag).
 
 --split CATEGORY=AMOUNT[:memo], given two or more times as for
 'transactions create', turns one transaction that is not a split into
-one, keeping its ID, cleared state, and approval. The lines must total
-its amount, or --amount when given, and --category is refused. The API
-cannot change a split's lines once it exists, and refuses a split on a
-tracking account or on a transfer between plan accounts. There is no
---import-id, because the API treats it as a way to name a transaction
-rather than a field to set. Bulk updates reject changes to a split's
-date or amount; --category is ignored. Dry runs reject those date and
-amount changes too. --transfer-to with --category is refused when the
-transaction and the target are both plan accounts.
+one, keeping its ID, cleared state, approval, and flag, as checked
+against the real API. The lines must total its amount, or --amount when
+given, and --category is refused. The API cannot change a split's lines
+once it exists, and refuses a split on a tracking account or on a
+transfer between plan accounts. There is no --import-id, because the API
+treats it as a way to name a transaction rather than a field to set.
+Bulk updates reject changes to a split's date or amount; --category is
+ignored. Dry runs reject those date and amount changes too.
+--transfer-to with --category is refused when the transaction and the
+target are both plan accounts.
 
 Requests: the plans endpoint, the accounts endpoint, the payees endpoint
 with --payee, the categories endpoint with --category or --split, then
@@ -139,7 +140,7 @@ var transactionsUpdateTool = mcpTool{
 		"memo":        {description: "Memo text; an empty string clears it"},
 		"approved":    {value: boolValue{}, description: "true marks approved, false unapproved"},
 		"flag":        {description: "Flag color, or none to remove the flag"},
-		"split":       {name: "splits", value: splitLinesValue{}, description: "Make one transaction that is not a split into one, keeping its ID, with these lines, which must total its amount or amount"},
+		"split":       {name: "splits", value: splitLinesValue{}, description: "Make one transaction that is not a split into one, keeping its ID, cleared state, approval, and flag, with these lines, which must total its amount or amount"},
 	},
 }
 
