@@ -40,7 +40,6 @@ func (f *targetFlags) bind(cmd *cobra.Command, update bool) {
 	cmd.Flags().StringVar(&f.date, "target-date", "", "Target date: YYYY-MM-DD or YYYY-MM")
 	bindEnumFlag(cmd, &f.frequency, "target-frequency", "frequency", "Repeat the target: monthly, weekly, yearly", targetFrequencies...)
 	cmd.Flags().BoolVar(&f.needsWholeAmount, "needs-whole-amount", false, "Set aside the full amount each period")
-	cmd.MarkFlagsMutuallyExclusive("target-frequency", "target-date")
 	if update {
 		cmd.Flags().BoolVar(&f.noTarget, "no-target", false, "Remove the target")
 		for _, name := range targetFieldFlags {
@@ -49,9 +48,10 @@ func (f *targetFlags) bind(cmd *cobra.Command, update bool) {
 	}
 }
 
-// validate applies the rules that need no read: the date's form,
-// --target-frequency requires --target, and on create so does every
-// other target flag, since there is no target yet to change.
+// validate applies the rules that need no read: the date's form, a
+// weekly target takes no date and a yearly one needs it, and on create
+// every other target flag requires --target, since there is no target yet
+// to change.
 func (f *targetFlags) validate(cmd *cobra.Command, create bool) error {
 	flags := cmd.Flags()
 	if flags.Changed("target-date") {
@@ -59,14 +59,17 @@ func (f *targetFlags) validate(cmd *cobra.Command, create bool) error {
 			return err
 		}
 	}
+	switch {
+	case f.frequency == "weekly" && flags.Changed("target-date"):
+		return errors.New("a weekly target has no date; drop --target-date or choose monthly or yearly")
+	case f.frequency == "yearly" && !flags.Changed("target-date"):
+		return errors.New("a yearly target needs --target-date, the date it is due each year")
+	}
 	if flags.Changed("target") {
 		return nil
 	}
-	if flags.Changed("target-frequency") {
-		return errors.New("--target-frequency requires --target")
-	}
 	if create {
-		for _, name := range []string{"target-date", "needs-whole-amount"} {
+		for _, name := range []string{"target-date", "target-frequency", "needs-whole-amount"} {
 			if flags.Changed(name) {
 				return fmt.Errorf("--%s requires --target on create", name)
 			}
@@ -168,7 +171,12 @@ func previewCategory(category ynab.Category, save ynab.SaveCategory, group ynab.
 	}
 	if save.TargetFrequency != "" {
 		targetType, cadence, every := "NEED", targetCadences[save.TargetFrequency], 1
-		category.TargetType, category.TargetCadence, category.TargetCadenceFreq, category.TargetDate = &targetType, &cadence, &every, nil
+		category.TargetType, category.TargetCadence, category.TargetCadenceFreq, category.TargetDate = &targetType, &cadence, &every, save.TargetDate
+		category.TargetDay = nil
+		if category.TargetNeedsWholeAmt == nil {
+			needsWhole := true
+			category.TargetNeedsWholeAmt = &needsWhole
+		}
 	}
 	if save.TargetNeedsWholeAmt != nil {
 		category.TargetNeedsWholeAmt = save.TargetNeedsWholeAmt
@@ -247,14 +255,15 @@ const targetHelp = `Targets:
   funding" target on a credit card payment category. --target-date sets
   the due date without changing the target's type or frequency; the date
   is YYYY-MM-DD or YYYY-MM.
-  With --target-frequency monthly, weekly, or yearly it makes a repeating
-  "plan your spending" target, replacing any existing one; the frequency
-  requires --target and excludes --target-date. --needs-whole-amount
-  sets aside the full amount each period and --needs-whole-amount=false
-  refills up to it; the API applies it to "plan your spending" targets
-  only. On a credit card payment category the API supports only --target,
-  so --target-frequency and --needs-whole-amount are refused there. A dry
-  run previews the target's type, amount, and date from these rules and
-  leaves out the progress the API computes from the target: underfunded,
-  overall_funded, overall_left, percent_complete, and months_to_assign,
-  with a note on stderr.`
+  --target-frequency monthly, weekly, or yearly makes a repeating "plan
+  your spending" target, replacing any existing one, with the --target
+  amount or, on update, the current target's amount. A monthly target may
+  take --target-date, a weekly one may not, and a yearly one requires it.
+  --needs-whole-amount sets aside the full amount each period and
+  --needs-whole-amount=false refills up to it; the API applies it to "plan
+  your spending" targets only. On a credit card payment category the API
+  supports only --target, so --target-frequency and --needs-whole-amount
+  are refused there. A dry run previews the target's type, amount, and
+  date from these rules and leaves out the progress the API computes from
+  the target: underfunded, overall_funded, overall_left, percent_complete,
+  and months_to_assign, with a note on stderr.`
