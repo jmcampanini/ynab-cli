@@ -51,6 +51,9 @@ import (
 //     the same input, send no write, and leave the fake as seeded, and its
 //     message is pinned too. A case with no command line says why, such as
 //     offset, which only the server takes.
+//
+// A collection tool's limit defaults to 40 where the command's defaults to
+// 1000, so a case that leaves limit out gives the command --limit 40.
 
 // diffCase is one tool call and the command line that makes the same
 // request.
@@ -420,6 +423,18 @@ var diffCases = []diffCase{
 		cli:       []string{"transactions", "update", venmoID, "--split", "Coffee=-45"},
 		wantError: "invalid_arguments: splits: minItems: array length 1 is less than 2", cliError: "a split needs two or more --split lines; for one category, use --category"},
 	{tool: "transactions_update", args: `{"ids":[""],"memo":"x"}`, cli: []string{"transactions", "update", "", "--memo", "x"}, wantError: `invalid_arguments: ids: ids/items: minLength: "" contains 0 Unicode code points, fewer than 1`, cliError: "an ID is empty; give each ID in full"},
+	// Schema refusals the audit driver found, each refused by the command too.
+	{tool: "accounts_create", args: `{"name":"","type":"cash","balance":0}`, cli: []string{"accounts", "create", "", "--type", "cash", "--balance", "0"},
+		wantError: `invalid_arguments: name: minLength: "" contains 0 Unicode code points, fewer than 1`, cliError: "NAME must not be empty"},
+	{tool: "months_fund", args: `{"categories":[]}`, cli: []string{"months", "fund"},
+		wantError: "invalid_arguments: categories: minItems: array length 0 is less than 1", cliError: "give at least one category or --all-underfunded"},
+	{tool: "reports_spending", args: `{"by":"Payee"}`, cli: []string{"reports", "spending", "--by", "Payee"},
+		wantError: "invalid_arguments: by: enum: Payee does not equal any of: [category payee]",
+		cliError:  `invalid argument "Payee" for "--by" flag: invalid --by value "Payee": must be category, payee`},
+	{tool: "transactions_create", args: `{"account":"Checking","date":"today","amount":-5,"import_id":"` + strings.Repeat("i", 37) + `"}`,
+		cli:       []string{"transactions", "create", "--account", "Checking", "--date", "today", "--amount", "-5", "--import-id", strings.Repeat("i", 37)},
+		wantError: `invalid_arguments: import_id: maxLength: "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii" contains 37 Unicode code points, more than 36`,
+		cliError:  "--import-id is 37 characters; the API allows at most 36"},
 	{tool: "categories_update", args: `{"category":"Car Insurance","target_frequency":"monthly"}`,
 		cli:       []string{"categories", "update", "Car Insurance", "--target-frequency", "monthly"},
 		wantError: "rejected: category \"Car Insurance\" has a target of $1,440.00 yearly; changing how often it repeats changes what the amount means, so give target_amount with target_frequency monthly"},

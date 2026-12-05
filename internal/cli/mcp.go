@@ -70,14 +70,16 @@ as the command prints it; the get tools always return every field.
 ` + mcpBriefList() + `
 
 A tool returns what its command prints, makes the same requests, and
-leaves the plan in the same state, apart from four differences. It
-skips the plan lookup, as described above. Listing tools return brief records
+leaves the plan in the same state, apart from four differences. It skips
+the plan lookup, as described above. Listing tools return brief records
 unless the call sets full. An error message names the tool's arguments
-instead of flags, and tool calls instead of ynab command lines. The
-input schema refuses some arguments before the command runs, such as a
-value of the wrong type, out of range, or not among the choices, with
-its own message; the command refuses the same input with its message,
-except a limit above ` + fmt.Sprint(maxCount) + `, which the command takes.
+instead of flags, and tool calls instead of ynab command lines. The input
+schema refuses some arguments before the command runs, such as a value
+of the wrong type, out of range, or not among the choices, with its own
+message; the command refuses the same input with its message, except a
+limit above ` + fmt.Sprint(maxCount) + `, which the command takes. A collection tool's limit
+defaults to ` + fmt.Sprint(config.DefaultMCPRecordLimit) + ` and the command's to ` + fmt.Sprint(config.DefaultRecordLimit) + `, so a call that leaves limit out
+matches the command with --limit ` + fmt.Sprint(config.DefaultMCPRecordLimit) + `.
 
 Once listening, the server writes "serving plan NAME on URL" to stderr,
 then one line per tool call: the tool, the protocol revision, ok or the
