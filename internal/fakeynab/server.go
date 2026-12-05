@@ -108,7 +108,11 @@ func (s *Server) serveControl(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, log)
 	case r.URL.Path == "/_fake/state" && r.Method == http.MethodGet:
-		writeJSON(w, http.StatusOK, s.state())
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		encoder := json.NewEncoder(w)
+		encoder.SetEscapeHTML(false)
+		encoder.SetIndent("", "  ")
+		_ = encoder.Encode(s.state())
 	case r.URL.Path == "/_fake/reset" && r.Method == http.MethodPost:
 		s.reset()
 		writeJSON(w, http.StatusOK, map[string]string{"status": "reset"})
@@ -181,8 +185,14 @@ func (s *Server) handle(r *http.Request, body []byte) (int, any) {
 	return res.status, map[string]any{"data": res.data()}
 }
 
+type errorDetail struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Detail string `json:"detail"`
+}
+
 func errorPayload(err *apiError) (int, any) {
-	return err.status, map[string]any{"error": map[string]string{"id": err.id, "name": err.name, "detail": err.detail}}
+	return err.status, map[string]errorDetail{"error": {ID: err.id, Name: err.name, Detail: err.detail}}
 }
 
 func writeError(w http.ResponseWriter, err *apiError) {

@@ -1,6 +1,7 @@
 package fakeynab
 
-// stateDocument is the canonical dump GET /_fake/state returns. It holds
+// stateDocument is the canonical dump GET /_fake/state returns, indented
+// so line diffs of two dumps are readable. It holds
 // every live entity in the API's own shapes and fixed order, and leaves
 // out what varies between runs that reach the same state: server
 // knowledge, last_modified_on, and deleted entities.
