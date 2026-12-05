@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
-	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/spf13/cobra"
 )
 
@@ -25,7 +24,7 @@ One request to the plans endpoint. --jsonl prints one object.
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}

@@ -63,6 +63,7 @@ func newMCPServer(deps dependencies, plan ynab.Plan, configPath string, log io.W
 	if err != nil {
 		return nil, err
 	}
+	deps.plan = &plan
 	s := &mcpServer{deps: deps, fixed: []string{"--plan=" + plan.ID}, log: &callLog{w: log}}
 	if configPath != "" {
 		s.fixed = append(s.fixed, "--config="+configPath)

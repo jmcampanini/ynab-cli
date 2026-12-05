@@ -33,6 +33,10 @@ type dependencies struct {
 	lookupEnv func(string) string
 	// now is the clock that resolves "current", "today", and "yesterday".
 	now func() time.Time
+	// plan, when set, is a plan already resolved, which commands use
+	// without asking the plans endpoint when the configuration names its
+	// ID. The MCP server sets it to the plan it resolved at start.
+	plan *ynab.Plan
 }
 
 func defaultDependencies() dependencies {

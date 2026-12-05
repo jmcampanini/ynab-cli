@@ -40,7 +40,8 @@ server through DNS rebinding.
 At start the server loads the configuration and resolves the plan with
 one request to the plans endpoint; a missing token or plan, or a plan
 that matches nothing, fails with exit status 1 before it listens. Every
-tool then works on that plan and takes no plan argument. Writes are
+tool then works on that plan, takes no plan argument, and makes the
+requests its command's help lists apart from the plans endpoint. Writes are
 always on: allow_writes, YNAB_ALLOW_WRITES, and --allow-writes are
 ignored. Every write tool takes dry_run to preview, and every tool
 carries MCP annotations (readOnlyHint, destructiveHint, idempotentHint,

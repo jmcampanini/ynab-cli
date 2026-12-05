@@ -194,23 +194,26 @@ func (f *mcpFixture) get(t *testing.T, path string) []byte {
 	return body
 }
 
-// writes counts the requests since the last reset that could change the
-// fake's state.
-func (f *mcpFixture) writes(t *testing.T) int {
+// requests counts the requests since the last reset that could change
+// the fake's state, and those to the plans endpoint.
+func (f *mcpFixture) requests(t *testing.T) (writes, plans int) {
 	t.Helper()
 	var log []struct {
 		Method string `json:"method"`
+		Path   string `json:"path"`
 	}
 	if err := json.Unmarshal(f.get(t, "/_fake/requests"), &log); err != nil {
 		t.Fatal(err)
 	}
-	count := 0
 	for _, request := range log {
 		if request.Method != http.MethodGet {
-			count++
+			writes++
+		}
+		if request.Path == "/v1/plans" {
+			plans++
 		}
 	}
-	return count
+	return writes, plans
 }
 
 // parityCase is one tool call and the same request as a command line.
@@ -317,7 +320,10 @@ func TestEveryToolMatchesItsCommand(t *testing.T) {
 			seed := f.get(t, "/_fake/state")
 			result := f.call(t, c.tool, c.args)
 			text := resultText(t, result)
-			writes := f.writes(t)
+			writes, plans := f.requests(t)
+			if plans > 0 {
+				t.Errorf("the call asked the plans endpoint %d times; the server resolved the plan at start", plans)
+			}
 			f.fake.Reset()
 			run := f.cli(c.cli)
 
