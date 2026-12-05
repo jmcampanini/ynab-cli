@@ -54,9 +54,10 @@ func (h *commandHint) Error() string {
 
 // shellQuote quotes a word for a POSIX shell when it needs it.
 func shellQuote(word string) string {
-	if word != "" && strings.IndexFunc(word, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./:=@%+,", r))
-	}) < 0 {
+	plain := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./:=@%+,", r)
+	}
+	if word != "" && strings.IndexFunc(word, func(r rune) bool { return !plain(r) }) < 0 {
 		return word
 	}
 	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
@@ -64,7 +65,8 @@ func shellQuote(word string) string {
 
 // unwrapAll returns the errors err wraps, whether one or several.
 func unwrapAll(err error) []error {
-	switch wrapped := err.(type) {
+	// Each layer is looked at on its own, so a type switch, not errors.As.
+	switch wrapped := any(err).(type) {
 	case interface{ Unwrap() []error }:
 		return wrapped.Unwrap()
 	case interface{ Unwrap() error }:
@@ -94,7 +96,7 @@ func renderMessage(err error, flag func(string) string, commands func(commandHin
 	text := err.Error()
 	walkErrors(err, func(part error) {
 		var rendered string
-		switch part := part.(type) {
+		switch part := any(part).(type) {
 		case *flagMessage:
 			rendered = part.render(flag)
 		case *commandHint:
