@@ -290,7 +290,7 @@ func transactionSummary(count int, total ynab.Amount, matchingLines bool, curren
 }
 
 var transactionsListTool = mcpTool{
-	description: `Search the plan's register and return the matching transactions, oldest first. Filters combine with AND: account, category, payee, a date range (since and until, or month), unapproved, uncategorized, cleared, flag, memo text, and signed amount bounds. Without since or month the API looks back one year. A split is one record with its lines in subtransactions, and category and payee filters match a split by any of its lines. The summary gives the count and net total of every match, even when records stop at limit; under a category or payee filter it totals only the matching lines. For totals by category or payee over a period, reports_spending is cheaper.`,
+	description: `Search the plan's register and return the matching transactions, oldest first. Filters combine with AND: account, category, payee, a date range (since and until, or month), unapproved, uncategorized, cleared, flag, memo text, and signed amount bounds. Without since or month the API looks back one year, and since records come oldest first, set since or month to see recent activity. A split is one record with its lines in subtransactions, and category and payee filters match a split by any of its lines. The summary gives the count and net total of every match, even when records stop at limit; under a category or payee filter it totals only the matching lines. For totals by category or payee over a period, reports_spending is cheaper.`,
 	effect:      mcpReads,
 	record:      reflect.TypeFor[transactionRecord](),
 	recordDoc:   "Transaction",

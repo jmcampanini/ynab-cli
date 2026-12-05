@@ -70,7 +70,12 @@ func newMCPServer(deps dependencies, plan ynab.Plan, configPath string, log io.W
 	}
 	server := mcp.NewServer(
 		&mcp.Implementation{Name: "ynab", Title: "YNAB", Version: Version},
-		&mcp.ServerOptions{Instructions: mcpInstructions(plan)},
+		&mcp.ServerOptions{
+			Instructions: mcpInstructions(plan),
+			// The tool and resource lists never change while the server
+			// runs, and it sends no log messages.
+			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}, Resources: &mcp.ResourceCapabilities{}},
+		},
 	)
 	for _, spec := range specs {
 		server.AddTool(spec.tool, s.handler(spec))
@@ -91,11 +96,11 @@ func (s *mcpServer) handler(spec mcpSpec) mcp.ToolHandler {
 		call, err := spec.commandLine(request.Params.Arguments, s.fixed)
 		if err != nil {
 			result := errorResult(errInvalidArguments + ": " + err.Error())
-			s.log.call(spec.tool.Name, start, result)
+			s.log.call(request, start, result)
 			return result, nil
 		}
 		result := spec.result(call, execute(ctx, s.deps, call.args))
-		s.log.call(spec.tool.Name, start, result)
+		s.log.call(request, start, result)
 		return result, nil
 	}
 }
@@ -106,7 +111,7 @@ type callLog struct {
 	w  io.Writer
 }
 
-func (l *callLog) call(tool string, start time.Time, result *mcp.CallToolResult) {
+func (l *callLog) call(request *mcp.CallToolRequest, start time.Time, result *mcp.CallToolResult) {
 	outcome := "ok"
 	if result.IsError {
 		text := result.Content[0].(*mcp.TextContent).Text
@@ -114,7 +119,7 @@ func (l *callLog) call(tool string, start time.Time, result *mcp.CallToolResult)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	_, _ = fmt.Fprintf(l.w, "%s %s %s\n", tool, outcome, time.Since(start).Round(time.Millisecond))
+	_, _ = fmt.Fprintf(l.w, "%s %s %s %s\n", request.Params.Name, request.ProtocolVersion(), outcome, time.Since(start).Round(time.Millisecond))
 }
 
 // mcpInstructions tell an agent the plan the tools work on and the

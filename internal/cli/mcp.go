@@ -55,8 +55,8 @@ these conventions, and the resource ynab://help/output-formats serves
 'ynab help output-formats'.
 
 Once listening, the server writes "serving plan NAME on URL" to stderr,
-then one line per tool call: the tool, ok or the error category, and
-the duration. It runs until interrupted, then exits 0.
+then one line per tool call: the tool, the protocol revision, ok or the
+error category, and the duration. It runs until interrupted, then exits 0.
 
 ` + configHelp + "\n\n" + planHelp,
 		Example: `  ynab mcp
