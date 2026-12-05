@@ -20,7 +20,7 @@ import (
 
 func newMCP(a *app) *cobra.Command {
 	var listen string
-	var piConfig bool
+	var piConfig, piWrites, piDirect bool
 	command := &cobra.Command{
 		Use: "mcp", Short: "Serve the plan to agents as MCP tools over HTTP",
 		Long: `Serve the configured plan to AI agents as Model Context Protocol (MCP)
@@ -88,33 +88,47 @@ calls in flight finish for up to ` + fmt.Sprint(mcpShutdownGrace) + `, one reque
 margin, logs each call it had to cut, and exits 0.
 
 Tool exposure: declaring all ` + fmt.Sprint(len(mcpExposedPaths())) + ` tools to a model sends their
-schemas with every request, which costs more than most sessions use.
-Let the agent find tools when it needs them, through pi's codemode or
-deferred exposure or another client's tool search, and declare directly
-only ` + strings.Join(mcpDirectTools, ", ") + `, which most
-sessions start with. --pi-config prints, without connecting, a pi
-mcp.json that does this for the --listen address and hides every tool
-that writes, for an agent that should only read; delete its hidden
-entries to allow writes. Run 'pi mcp list' to check it. No read tool and
-nothing in the server instructions names a tool that writes, so hiding
-them leaves no reference to a missing tool.
+schemas with every request. The recommended setup declares none, and the
+agent finds each tool when it needs it through pi's codemode or another
+client's tool search, which costs the fewest tokens. Declaring
+` + strings.Join(mcpDirectTools[:len(mcpDirectTools)-1], ", ") + `, and ` + mcpDirectTools[len(mcpDirectTools)-1] + `
+directly as well is an option that trades tokens for fewer steps. Every
+request then carries their schemas, and the agent skips the search for
+the tools most sessions start with.
+
+--pi-config prints, without connecting, a pi mcp.json for the --listen
+address that uses codemode and hides every tool that writes, for an
+agent that should only read. --pi-writes leaves the write tools
+available instead, and --pi-direct declares the three read tools above
+directly. Run 'pi mcp list' to check the file. No read tool and nothing
+in the server instructions names a tool that writes, so hiding them
+leaves no reference to a missing tool.
 
 ` + configHelp,
 		Example: `  ynab mcp
   ynab mcp --listen 127.0.0.1:9000 --plan Household
-  ynab mcp --pi-config`,
+  ynab mcp --pi-config
+  ynab mcp --pi-config --pi-writes --pi-direct`,
 		Args: cobra.NoArgs,
 		RunE: run(func(cmd *cobra.Command, _ []string) error {
 			if listen == "" {
 				return errors.New("--listen needs an address such as 127.0.0.1:8765")
 			}
+			if !piConfig && (piWrites || piDirect) {
+				return flagErrorf("--pi-writes and --pi-direct shape --pi-config; give --pi-config")
+			}
 			if piConfig {
-				text, err := mcpPiConfig(listen)
+				text, err := mcpPiConfig(listen, piWrites, piDirect)
 				if err != nil {
 					return err
 				}
-				_, err = cmd.OutOrStdout().Write(text)
-				return err
+				if _, err = cmd.OutOrStdout().Write(text); err != nil {
+					return err
+				}
+				if !piWrites {
+					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "the write tools are hidden; ynab mcp --pi-config --pi-writes prints the same file with them available")
+				}
+				return nil
 			}
 			loaded, client, err := a.connect(cmd)
 			if err != nil {
@@ -157,7 +171,9 @@ them leaves no reference to a missing tool.
 		}
 		c.Parent().HelpFunc()(c, args)
 	})
-	command.Flags().BoolVar(&piConfig, "pi-config", false, "Print a pi mcp.json for the server that hides write tools")
+	command.Flags().BoolVar(&piConfig, "pi-config", false, "Print a pi mcp.json for the server, with codemode and the write tools hidden")
+	command.Flags().BoolVar(&piWrites, "pi-writes", false, "With --pi-config, leave the write tools available")
+	command.Flags().BoolVar(&piDirect, "pi-direct", false, "With --pi-config, declare "+strings.Join(mcpDirectTools, ", ")+" directly")
 	return command
 }
 
@@ -186,8 +202,9 @@ func serve(ctx context.Context, server *http.Server, listener net.Listener, grac
 	}
 }
 
-// mcpDirectTools are the tools worth declaring to a model directly: the
-// ones most sessions start with. Every other tool is found when needed.
+// mcpDirectTools are the read tools most sessions start with, which
+// --pi-direct declares to a model directly. Declaring them trades tokens
+// on every request for fewer steps; the default declares none.
 var mcpDirectTools = []string{"plans_status", "categories_list", "transactions_list"}
 
 // mcpExposedPaths are the command paths the server exposes, in order.
@@ -255,28 +272,35 @@ func clientAddress(listen string) string {
 }
 
 // mcpPiConfig is a pi mcp.json that reaches the server at listen through
-// codemode, declares mcpDirectTools directly, and hides every tool that
-// writes.
-func mcpPiConfig(listen string) ([]byte, error) {
+// codemode. Unless writes is set it hides every tool that writes; with
+// direct it declares mcpDirectTools directly.
+func mcpPiConfig(listen string, writes, direct bool) ([]byte, error) {
 	exposure := map[string]string{}
-	for _, name := range mcpDirectTools {
-		exposure[name] = "direct"
-	}
-	for _, path := range mcpExposedPaths() {
-		if mcpRegistry[path].(mcpExposed).tool.effect != mcpReads {
-			exposure[mcpToolName(path)] = "hidden"
+	if direct {
+		for _, name := range mcpDirectTools {
+			exposure[name] = "direct"
 		}
 	}
+	description := "Read and change the YNAB plan: what needs attention, the register, categories, transactions, and reports"
+	if !writes {
+		description = "Read the YNAB plan: what needs attention, the register, categories, and reports"
+		for _, path := range mcpExposedPaths() {
+			if mcpRegistry[path].(mcpExposed).tool.effect != mcpReads {
+				exposure[mcpToolName(path)] = "hidden"
+			}
+		}
+	}
+	server := map[string]any{
+		"url":         "http://" + clientAddress(listen) + mcpEndpoint,
+		"description": description,
+		"exposure":    "codemode",
+	}
+	if len(exposure) > 0 {
+		server["toolExposure"] = exposure
+	}
 	config := map[string]any{
-		"$schema": "https://pi.dev/schemas/mcp.schema.json",
-		"mcpServers": map[string]any{
-			"ynab": map[string]any{
-				"url":          "http://" + clientAddress(listen) + mcpEndpoint,
-				"description":  "Read the YNAB plan: what needs attention, the register, categories, and reports",
-				"exposure":     "codemode",
-				"toolExposure": exposure,
-			},
-		},
+		"$schema":    "https://pi.dev/schemas/mcp.schema.json",
+		"mcpServers": map[string]any{"ynab": server},
 	}
 	text, err := json.MarshalIndent(config, "", "  ")
 	return append(text, '\n'), err

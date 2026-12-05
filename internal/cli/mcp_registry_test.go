@@ -145,8 +145,10 @@ func TestExposedToolsAgreeWithTheirCommands(t *testing.T) {
 
 // TestPiConfigHidesExactlyTheWriteTools runs 'ynab mcp --pi-config'
 // without a token or a reachable API and checks the pi configuration it
-// prints: the --listen address, codemode exposure, the recommended tools
-// direct, and every tool whose readOnlyHint is false hidden, no more.
+// prints: the --listen address and codemode exposure; every tool whose
+// readOnlyHint is false hidden, no more, unless --pi-writes; and the three
+// read tools direct only with --pi-direct. Without --pi-writes, stderr
+// says how to keep the write tools.
 func TestPiConfigHidesExactlyTheWriteTools(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "missing"))
 	t.Setenv("YNAB_TOKEN", "")
@@ -156,56 +158,78 @@ func TestPiConfigHidesExactlyTheWriteTools(t *testing.T) {
 		lookupEnv:  func(string) string { return "" },
 		now:        time.Now,
 	}
-	root := newRoot(deps)
-	var stdout bytes.Buffer
-	root.SetArgs([]string{"mcp", "--pi-config", "--listen", "127.0.0.1:9999"})
-	root.SetOut(&stdout)
-	root.SetErr(io.Discard)
-	if err := root.Execute(); err != nil {
-		t.Fatal(err)
-	}
-	var config struct {
-		Servers map[string]struct {
-			URL          string            `json:"url"`
-			Exposure     string            `json:"exposure"`
-			ToolExposure map[string]string `json:"toolExposure"`
-		} `json:"mcpServers"`
-	}
-	if err := json.Unmarshal(stdout.Bytes(), &config); err != nil {
-		t.Fatalf("--pi-config printed no JSON: %v\n%s", err, stdout.String())
-	}
-	server, ok := config.Servers["ynab"]
-	if !ok || server.URL != "http://127.0.0.1:9999/mcp" || server.Exposure != "codemode" {
-		t.Fatalf("server = %+v, want url http://127.0.0.1:9999/mcp with codemode exposure", server)
-	}
-
 	specs, err := mcpSpecs(deps)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var writes, hidden, direct []string
+	var writes []string
 	for _, spec := range specs {
 		if !spec.tool.Annotations.ReadOnlyHint {
 			writes = append(writes, spec.tool.Name)
 		}
 	}
-	for name, exposure := range server.ToolExposure {
-		switch exposure {
-		case "hidden":
-			hidden = append(hidden, name)
-		case "direct":
-			direct = append(direct, name)
-		default:
-			t.Errorf("%s has exposure %q", name, exposure)
-		}
+	slices.Sort(writes)
+	note := "the write tools are hidden; ynab mcp --pi-config --pi-writes prints the same file with them available\n"
+	for _, tc := range []struct {
+		flags          []string
+		hidden, direct []string
+		stderr         string
+	}{
+		{nil, writes, nil, note},
+		{[]string{"--pi-direct"}, writes, []string{"categories_list", "plans_status", "transactions_list"}, note},
+		{[]string{"--pi-writes"}, nil, nil, ""},
+		{[]string{"--pi-writes", "--pi-direct"}, nil, []string{"categories_list", "plans_status", "transactions_list"}, ""},
+	} {
+		t.Run(strings.Join(tc.flags, " "), func(t *testing.T) {
+			root := newRoot(deps)
+			var stdout, stderr bytes.Buffer
+			root.SetArgs(append([]string{"mcp", "--pi-config", "--listen", "127.0.0.1:9999"}, tc.flags...))
+			root.SetOut(&stdout)
+			root.SetErr(&stderr)
+			if err := root.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			var config struct {
+				Servers map[string]struct {
+					URL          string            `json:"url"`
+					Exposure     string            `json:"exposure"`
+					ToolExposure map[string]string `json:"toolExposure"`
+				} `json:"mcpServers"`
+			}
+			if err := json.Unmarshal(stdout.Bytes(), &config); err != nil {
+				t.Fatalf("--pi-config printed no JSON: %v\n%s", err, stdout.String())
+			}
+			server, ok := config.Servers["ynab"]
+			if !ok || server.URL != "http://127.0.0.1:9999/mcp" || server.Exposure != "codemode" {
+				t.Fatalf("server = %+v, want url http://127.0.0.1:9999/mcp with codemode exposure", server)
+			}
+			var hidden, direct []string
+			for name, exposure := range server.ToolExposure {
+				switch exposure {
+				case "hidden":
+					hidden = append(hidden, name)
+				case "direct":
+					direct = append(direct, name)
+				default:
+					t.Errorf("%s has exposure %q", name, exposure)
+				}
+			}
+			slices.Sort(hidden)
+			slices.Sort(direct)
+			if !slices.Equal(hidden, tc.hidden) || !slices.Equal(direct, tc.direct) {
+				t.Errorf("hidden = %v, direct = %v\nwant hidden %v, direct %v", hidden, direct, tc.hidden, tc.direct)
+			}
+			if stderr.String() != tc.stderr {
+				t.Errorf("stderr = %q, want %q", stderr.String(), tc.stderr)
+			}
+		})
 	}
-	slices.Sort(hidden)
-	if !slices.Equal(hidden, writes) {
-		t.Errorf("hidden = %v\nthe tools that write are %v", hidden, writes)
-	}
-	slices.Sort(direct)
-	if want := []string{"categories_list", "plans_status", "transactions_list"}; !slices.Equal(direct, want) {
-		t.Errorf("direct = %v, want %v", direct, want)
+	root := newRoot(deps)
+	root.SetArgs([]string{"mcp", "--pi-writes"})
+	root.SetOut(io.Discard)
+	root.SetErr(io.Discard)
+	if err := root.Execute(); err == nil || err.Error() != "--pi-writes and --pi-direct shape --pi-config; give --pi-config" {
+		t.Errorf("--pi-writes alone = %v, want a refusal", err)
 	}
 }
 
