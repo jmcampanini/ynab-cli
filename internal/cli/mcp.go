@@ -81,7 +81,7 @@ entries to allow writes. Run 'pi mcp list' to check it. No read tool and
 nothing in the server instructions names a tool that writes, so hiding
 them leaves no reference to a missing tool.
 
-` + configHelp + "\n\n" + planHelp,
+` + configHelp,
 		Example: `  ynab mcp
   ynab mcp --listen 127.0.0.1:9000 --plan Household
   ynab mcp --pi-config`,
@@ -130,6 +130,15 @@ them leaves no reference to a missing tool.
 	}
 	command.Flags().StringVar(&listen, "listen", "", "Address to listen on, host:port")
 	useCommandDefault(command.Flags().Lookup("listen"))
+	// The server ignores --allow-writes, so its help does not offer it.
+	command.SetHelpFunc(func(c *cobra.Command, args []string) {
+		if flag := c.Root().PersistentFlags().Lookup("allow-writes"); flag != nil {
+			hidden := flag.Hidden
+			flag.Hidden = true
+			defer func() { flag.Hidden = hidden }()
+		}
+		c.Parent().HelpFunc()(c, args)
+	})
 	command.Flags().BoolVar(&piConfig, "pi-config", false, "Print a pi mcp.json for the server that hides write tools")
 	return command
 }
@@ -186,6 +195,20 @@ func mcpToolList() string {
 	return strings.Join(lines, "\n")
 }
 
+// clientAddress is the address a client on this machine dials for a
+// listen address: one with no host, or every interface, is reached on the
+// loopback address.
+func clientAddress(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return listen
+	}
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port)
+}
+
 // mcpPiConfig is a pi mcp.json that reaches the server at listen through
 // codemode, declares mcpDirectTools directly, and hides every tool that
 // writes.
@@ -203,7 +226,7 @@ func mcpPiConfig(listen string) ([]byte, error) {
 		"$schema": "https://pi.dev/schemas/mcp.schema.json",
 		"mcpServers": map[string]any{
 			"ynab": map[string]any{
-				"url":          "http://" + listen + mcpEndpoint,
+				"url":          "http://" + clientAddress(listen) + mcpEndpoint,
 				"description":  "Read the YNAB plan: what needs attention, the register, categories, and reports",
 				"exposure":     "codemode",
 				"toolExposure": exposure,

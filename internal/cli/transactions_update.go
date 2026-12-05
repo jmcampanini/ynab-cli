@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"reflect"
 
@@ -53,7 +52,7 @@ each transaction's account.
 				return err
 			}
 			if !fields.given(cmd) && len(splits) == 0 {
-				return errors.New("give at least one field flag to change")
+				return flagErrorf("give at least one field to change, such as --memo or --category")
 			}
 			if len(splits) > 0 && len(uniqueIDs(args)) != 1 {
 				return flagErrorf("--split takes one transaction; name one ID")

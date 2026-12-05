@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jmcampanini/ynab-cli/internal/dates"
 	"github.com/jmcampanini/ynab-cli/internal/input"
@@ -547,6 +548,11 @@ func (f *transactionFields) resolve(cmd *cobra.Command, s *writeSession) (change
 	if flags.Changed("date") {
 		if change.Date, err = dates.Date(f.date, s.app.deps.now()); err != nil {
 			return change, nil, err
+		}
+		// The API refuses a future date; a dry run, which sends nothing,
+		// says so too rather than preview a write that would fail.
+		if today := s.app.deps.now().Format(time.DateOnly); s.dryRun && change.Date > today {
+			return change, nil, flagErrorf("--date %s is after today, %s; the API refuses future dates", change.Date, today)
 		}
 	}
 	if flags.Changed("amount") {

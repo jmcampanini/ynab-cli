@@ -161,7 +161,7 @@ var monthsFundTool = mcpTool{
 	operands:    []mcpOperand{{name: "categories", many: true, optional: true, description: `Categories to fund, each an ID, exact name, or "Group: Name". Not with all_underfunded`}},
 	args: map[string]mcpArg{
 		"month":           {description: "Month to fund: current, YYYY-MM, or YYYY-MM-01"},
-		"all-underfunded": {value: switchValue{onlyTrue: true}, description: "Fund every visible category whose target needs money this month. Not with categories"},
+		"all-underfunded": {value: switchValue{}, description: "Fund every visible category whose target needs money this month. Not with categories"},
 		"from":            {description: `Source of the money: a category ID, exact name, or "Group: Name", or ready-to-assign, the default`},
 		"force":           {description: "Fund even when the source has less than the total, leaving it negative"},
 	},

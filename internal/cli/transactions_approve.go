@@ -96,7 +96,7 @@ var transactionsApproveTool = mcpTool{
 	recordDoc:   "Transaction",
 	operands:    []mcpOperand{{name: "ids", many: true, optional: true, description: "IDs of the transactions to approve. Not with all_unapproved"}},
 	args: map[string]mcpArg{
-		"all-unapproved": {value: switchValue{onlyTrue: true}, description: "Approve every transaction awaiting approval. Not with ids"},
+		"all-unapproved": {value: switchValue{}, description: "Approve every transaction awaiting approval. Not with ids"},
 		"account":        {description: "With all_unapproved, approve only this account's transactions: an account ID or exact name"},
 	},
 }

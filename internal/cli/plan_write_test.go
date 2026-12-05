@@ -98,7 +98,7 @@ func TestCategoryWritesRefuseWhatTheSpecForbids(t *testing.T) {
 		{[]string{"create", "", "--group", "Bills"}, "NAME must not be empty", status.ExitFailure, false},
 		{[]string{"update", "Dining Out", "--target-frequency", "monthly"}, `category "Dining Out" has no target to repeat`, status.ExitFailure, true},
 		{[]string{"update", "Rent", "--no-target", "--target", "5"}, "no-target", status.ExitUsage, false},
-		{[]string{"update", "Rent"}, "at least one field flag", status.ExitFailure, false},
+		{[]string{"update", "Rent"}, "give at least one field to change", status.ExitFailure, false},
 		{[]string{"update", "Rent", "--name", ""}, "--name must not be empty", status.ExitFailure, false},
 		{[]string{"update", "Credit Card Payments: Visa", "--target", "100", "--target-frequency", "monthly"}, "--target-frequency is not supported on a credit card payment category", status.ExitFailure, true},
 		{[]string{"update", "Credit Card Payments: Visa", "--needs-whole-amount"}, "--needs-whole-amount is not supported on a credit card payment category", status.ExitFailure, true},

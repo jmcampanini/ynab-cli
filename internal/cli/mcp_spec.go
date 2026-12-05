@@ -201,14 +201,14 @@ func newMCPSpec(cmd *cobra.Command, meta mcpTool) (mcpSpec, error) {
 		if flag.Name == "limit" {
 			schema.Default = []byte(fmt.Sprint(config.DefaultMCPRecordLimit))
 			add(mcpParam{name: offsetArg, value: countValue{}}, &jsonschema.Schema{
-				Type: "integer", Minimum: new(0.0),
+				Type: "integer", Minimum: new(0.0), Maximum: new(float64(maxCount)),
 				Description: "Skip this many matches; set it to nextOffset for the next page",
 			})
 		}
 	})
 	if spec.bulk {
 		add(mcpParam{name: offsetArg, value: countValue{}}, &jsonschema.Schema{
-			Type: "integer", Minimum: new(0.0),
+			Type: "integer", Minimum: new(0.0), Maximum: new(float64(maxCount)),
 			Description: "With dry_run, skip this many preview records, to read the rest of a cut preview",
 		})
 	}

@@ -82,7 +82,7 @@ var monthsAssignTool = mcpTool{
 	},
 	args: map[string]mcpArg{
 		"month":    {description: "Month to write: current, YYYY-MM, or YYYY-MM-01"},
-		"add":      {value: switchValue{onlyTrue: true}, description: "Add amount to the current assigned amount"},
-		"subtract": {value: switchValue{onlyTrue: true}, description: "Subtract amount from the current assigned amount"},
+		"add":      {value: switchValue{}, description: "Add amount to the current assigned amount"},
+		"subtract": {value: switchValue{}, description: "Subtract amount from the current assigned amount"},
 	},
 }

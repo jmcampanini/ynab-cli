@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -44,7 +43,7 @@ the update. The API cannot delete or hide a category.
 			flags := cmd.Flags()
 			fields := append([]string{"name", "note", "group", "no-target"}, targetFieldFlags...)
 			if !slices.ContainsFunc(fields, flags.Changed) {
-				return errors.New("give at least one field flag to change")
+				return flagErrorf("give at least one field to change, such as --name or --target")
 			}
 			if flags.Changed("name") && name == "" {
 				return flagErrorf("--name must not be empty")

@@ -176,13 +176,26 @@ func TestInputSchemasRefuseMalformedArguments(t *testing.T) {
 		{"transactions create", `{"account":"A","date":"today","amount":-1,"import_id":"0123456789012345678901234567890123456"}`, "import_id: maxLength"},
 		{"transactions create", `{"account":"A","date":"today","amount":-1,"splits":[{"category":"C","amount":-1}]}`, "splits: minItems"},
 		{"categories update", `{"category":"C","target_amount":0}`, "target_amount: exclusiveMinimum"},
-		{"transactions approve", `{"all_unapproved":false}`, "all_unapproved: enum"},
-		{"months fund", `{"all_underfunded":false}`, "all_underfunded: enum"},
+		{"transactions list", `{"offset":1000001}`, "offset: maximum: 1000001 is greater than 1000000"},
+		{"transactions list", `{"limit":2.5}`, `limit: type: 2.5 has type "number", want "integer"`},
+		{"transactions get", `{"id":""}`, "id: minLength"},
+		{"transactions create", `{"account":"A","date":"today","amount":-2,"splits":[{"category":"C=-1:","amount":-1},{"category":"D","amount":-1}]}`, "splits: "},
 	}
 	for _, test := range tests {
 		_, err := compiledTool(t, test.path).commandLine(json.RawMessage(test.args), nil)
 		if err == nil || !strings.HasPrefix(err.Error(), test.want) {
 			t.Errorf("%s %s: error %v, want one starting %q", test.path, test.args, err, test.want)
+		}
+	}
+	// A switch given false is left out, so it never conflicts, and a whole
+	// number written as 5.0 is a whole number.
+	for path, args := range map[string]string{
+		"transactions approve": `{"all_unapproved":false,"ids":["t1"]}`,
+		"months fund":          `{"all_underfunded":false,"categories":["c"]}`,
+		"transactions list":    `{"limit":5.0}`,
+	} {
+		if _, err := compiledTool(t, path).commandLine(json.RawMessage(args), nil); err != nil {
+			t.Errorf("%s %s: %v", path, args, err)
 		}
 	}
 }

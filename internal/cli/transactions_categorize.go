@@ -92,6 +92,6 @@ var transactionsCategorizeTool = mcpTool{
 	operands:    []mcpOperand{{name: "ids", many: true, optional: true, description: "IDs of the transactions to categorize. Not with all_uncategorized"}},
 	args: map[string]mcpArg{
 		"category":          {description: `Category ID, exact name, or "Group: Name"`},
-		"all-uncategorized": {value: switchValue{onlyTrue: true}, description: "Categorize every transaction without a category. Not with ids"},
+		"all-uncategorized": {value: switchValue{}, description: "Categorize every transaction without a category. Not with ids"},
 	},
 }

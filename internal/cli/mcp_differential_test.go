@@ -313,7 +313,7 @@ var diffCases = []diffCase{
 	{tool: "transactions_update", args: `{"ids":["` + steamID + `"],"transfer_to":"Savings"}`, cli: []string{"transactions", "update", steamID, "--transfer-to", "Savings"}},
 	{tool: "transactions_update", args: `{"ids":["` + steamID + `"],"payee":"Steam","transfer_to":"Savings"}`,
 		cli: []string{"transactions", "update", steamID, "--payee", "Steam", "--transfer-to", "Savings"}, wantError: "invalid_arguments: payee and transfer_to cannot be combined; give one"},
-	{tool: "transactions_update", args: `{"ids":["` + steamID + `"]}`, cli: []string{"transactions", "update", steamID}, wantError: "rejected: give at least one field flag to change"},
+	{tool: "transactions_update", args: `{"ids":["` + steamID + `"]}`, cli: []string{"transactions", "update", steamID}, wantError: "rejected: give at least one field to change, such as memo or category"},
 	{tool: "transactions_update", args: `{"ids":["` + venmoID + `"],"splits":[{"category":"Dining Out","amount":-30},{"category":"Entertainment","amount":-15,"memo":"tickets"}],"dry_run":true}`,
 		cli: []string{"transactions", "update", venmoID, "--split", "Dining Out=-30", "--split", "Entertainment=-15:tickets", "--dry-run"}},
 	{tool: "transactions_update", args: `{"ids":["` + venmoID + `"],"splits":[{"category":"Dining Out","amount":-30},{"category":"Entertainment","amount":-15,"memo":"tickets"}]}`,

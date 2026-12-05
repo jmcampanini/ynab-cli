@@ -246,3 +246,20 @@ func TestReadToolsNameNoWriteTool(t *testing.T) {
 		}
 	}
 }
+
+// TestPiConfigDialsLoopbackForAnUnspecifiedHost checks the address a
+// client dials for each form of --listen.
+func TestPiConfigDialsLoopbackForAnUnspecifiedHost(t *testing.T) {
+	for listen, want := range map[string]string{
+		":8765":          "127.0.0.1:8765",
+		"0.0.0.0:8765":   "127.0.0.1:8765",
+		"[::]:8765":      "127.0.0.1:8765",
+		"127.0.0.1:9000": "127.0.0.1:9000",
+		"localhost:9000": "localhost:9000",
+		"[::1]:9000":     "[::1]:9000",
+	} {
+		if got := clientAddress(listen); got != want {
+			t.Errorf("clientAddress(%q) = %q, want %q", listen, got, want)
+		}
+	}
+}

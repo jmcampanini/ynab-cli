@@ -172,20 +172,12 @@ func (choiceValue) jsonValue(values []string) (string, error) {
 }
 
 // switchValue is a flag that is either set or absent: false leaves it
-// unset, so it never conflicts with a flag it excludes. A switch that
-// selects a mode, such as approving every unapproved transaction,
-// accepts only true.
-type switchValue struct{ onlyTrue bool }
+// unset, so it never conflicts with a flag it excludes.
+type switchValue struct{}
 
-func (v switchValue) schema() *jsonschema.Schema {
-	schema := &jsonschema.Schema{Type: "boolean"}
-	if v.onlyTrue {
-		schema.Enum = []any{true}
-	}
-	return schema
-}
+func (switchValue) schema() *jsonschema.Schema { return &jsonschema.Schema{Type: "boolean"} }
 
-func (v switchValue) flagValues(raw json.RawMessage) ([]string, error) {
+func (switchValue) flagValues(raw json.RawMessage) ([]string, error) {
 	var on bool
 	if err := json.Unmarshal(raw, &on); err != nil || !on {
 		return nil, err
@@ -193,7 +185,7 @@ func (v switchValue) flagValues(raw json.RawMessage) ([]string, error) {
 	return []string{"true"}, nil
 }
 
-func (v switchValue) jsonValue(values []string) (string, error) {
+func (switchValue) jsonValue(values []string) (string, error) {
 	if len(values) == 0 || values[len(values)-1] == "" {
 		return "true", nil
 	}
@@ -217,17 +209,24 @@ func (boolValue) jsonValue(values []string) (string, error) {
 	return strconv.FormatBool(value), err
 }
 
-// countValue is a whole number of zero or more.
+// countValue is a whole number from zero to maxCount. A whole number
+// written with a fraction, such as 5.0, counts.
 type countValue struct{}
 
+// maxCount bounds limit and offset, far past any plan's record count, so
+// offset plus limit cannot overflow.
+const maxCount = 1_000_000
+
 func (countValue) schema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "integer", Minimum: new(0.0)}
+	return &jsonschema.Schema{Type: "integer", Minimum: new(0.0), Maximum: new(float64(maxCount))}
 }
 
 func (countValue) flagValues(raw json.RawMessage) ([]string, error) {
-	var count int
-	err := json.Unmarshal(raw, &count)
-	return []string{strconv.Itoa(count)}, err
+	var count float64
+	if err := json.Unmarshal(raw, &count); err != nil {
+		return nil, err
+	}
+	return []string{strconv.Itoa(int(count))}, nil
 }
 
 func (countValue) jsonValue(values []string) (string, error) {
