@@ -177,15 +177,15 @@ type SaveTransaction struct {
 
 // MarshalJSON sends category_id as null on a transaction given split
 // lines, as the spec asks when configuring a split.
-func (t SaveTransaction) MarshalJSON() ([]byte, error) {
+func (s SaveTransaction) MarshalJSON() ([]byte, error) {
 	type plain SaveTransaction
-	if len(t.Subtransactions) == 0 || t.CategoryID != nil {
-		return json.Marshal(plain(t))
+	if len(s.Subtransactions) == 0 || s.CategoryID != nil {
+		return json.Marshal(plain(s))
 	}
 	return json.Marshal(struct {
 		plain
 		CategoryID *string `json:"category_id"`
-	}{plain: plain(t)})
+	}{plain: plain(s)})
 }
 
 // SaveSubtransaction is one line of a split on create. The API cannot
