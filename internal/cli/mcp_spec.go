@@ -207,6 +207,13 @@ func newMCPSpec(cmd *cobra.Command, meta mcpTool) (mcpSpec, error) {
 	if err != nil {
 		return spec, fmt.Errorf("%s output schema: %w", name, err)
 	}
+	docs, err := recordDocs(outputFormatsTopic().Long, meta.recordDoc)
+	if err != nil {
+		return spec, fmt.Errorf("%s: %w", name, err)
+	}
+	if err := describeRecord(output.Properties["records"].Items, docs, spec.argumentWords, ""); err != nil {
+		return spec, fmt.Errorf("%s: %w", name, err)
+	}
 	spec.tool = &mcp.Tool{
 		Name:         name,
 		Title:        cmd.Short,

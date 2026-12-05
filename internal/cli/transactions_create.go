@@ -188,6 +188,7 @@ var transactionsCreateTool = mcpTool{
 	description: `Record one transaction in an account and return it as stored. amount is in currency units with outflows negative, so a 12.50 purchase is -12.5. payee takes an existing payee's ID or name; a name that matches no payee creates one. To move money between accounts, use transfer_to instead of payee; category is then refused when both accounts are plan accounts. For a split, give splits instead of category; their amounts must sum to amount, and the API cannot change a split's lines later. A new transaction is uncleared and unapproved unless cleared or approved say otherwise. The API rejects future dates.`,
 	effect:      mcpCreates,
 	record:      reflect.TypeFor[writeRecord](),
+	recordDoc:   "Transaction",
 	args: map[string]mcpArg{
 		"amount":    {value: amountValue{}, description: "Amount in currency units, outflows negative"},
 		"category":  {description: `Category ID, exact name, or "Group: Name"; credit card payment categories are refused, since a card payment is a transfer. Cannot be combined with splits`},

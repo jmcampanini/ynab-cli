@@ -23,6 +23,9 @@ type mcpTool struct {
 	// record is the Go type of one record the command prints in its
 	// machine formats.
 	record reflect.Type
+	// recordDoc is the section of the output-formats topic that documents
+	// the record's fields, such as "Transaction".
+	recordDoc string
 	// operand names the command's positional arguments; nil when the
 	// command takes none.
 	operand *mcpOperand

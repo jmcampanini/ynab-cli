@@ -321,6 +321,7 @@ var reportsSpendingTool = mcpTool{
 	description: `Total outflows and inflows over a date range, one row per category with its group or, with by payee, one row per payee, sorted by net with the largest outflow first. Each row counts the transactions touching it, and the summary totals the whole range even when rows stop at limit. Without since, until, or month the range is the current month; since alone has no end, and until alone starts one year back. Split lines count toward their own category and payee. Transfers between plan accounts and transactions in tracking accounts are left out, so the totals are real spending and income. Use it to answer how much went where; use transactions_list for the transactions themselves.`,
 	effect:      mcpReads,
 	record:      reflect.TypeFor[spendingRecord](),
+	recordDoc:   "Spending report",
 	args: map[string]mcpArg{
 		"month":   {description: "Report this month: current, YYYY-MM, or YYYY-MM-01"},
 		"account": {description: "Only this account: an account ID or exact name"},

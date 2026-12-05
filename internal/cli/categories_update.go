@@ -116,6 +116,7 @@ var categoriesUpdateTool = mcpTool{
 	description: `Change a category's name, note, group, or target, and return it as stored with the current month's amounts. Give the category and at least one field; fields not given keep their values. target_amount alone on a category without a target creates a monthly plan-your-spending target. Credit card payment categories accept only target_amount. The API cannot delete or hide a category. To change how much is assigned this month, use months_fund.`,
 	effect:      mcpSets,
 	record:      reflect.TypeFor[categoryview.WriteRecord](),
+	recordDoc:   "Category",
 	operand:     &mcpOperand{name: "category", description: `Category ID, exact name, or "Group: Name", matched ignoring case; internal categories are refused`},
 	args: map[string]mcpArg{
 		"name":               {description: "New name; a name another category of the group has, ignoring case, is refused"},

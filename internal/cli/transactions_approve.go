@@ -88,9 +88,10 @@ func (s *writeSession) listUnapproved(cmd *cobra.Command, account string) ([]yna
 }
 
 var transactionsApproveTool = mcpTool{
-	description: `Mark transactions approved and return them as stored. Name them in ids, or set all_unapproved to approve everything awaiting approval since the plan's first month, optionally within one account; give ids or all_unapproved, not both. Approving an approved transaction changes nothing. Run with dry_run first to see exactly which transactions would be approved.`,
+	description: `Mark transactions approved and return them as stored. Name them in ids, or set all_unapproved to approve everything awaiting approval since the plan's first month, optionally within one account; give ids or all_unapproved, not both. Approving an approved transaction changes nothing. Use transactions_list with unapproved to see what awaits approval.`,
 	effect:      mcpSets,
 	record:      reflect.TypeFor[writeRecord](),
+	recordDoc:   "Transaction",
 	operand:     &mcpOperand{name: "ids", many: true, description: "IDs of the transactions to approve. Cannot be combined with all_unapproved"},
 	args: map[string]mcpArg{
 		"all-unapproved": {description: "Approve every transaction awaiting approval. Cannot be combined with ids"},
