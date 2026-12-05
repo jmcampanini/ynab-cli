@@ -136,23 +136,64 @@
 //   - Bulk updates that name an unknown transaction answer 400 for the
 //     whole request; nothing is applied.
 //
+// Verified against the real API on 2026-12-05, on a scratch plan. Each
+// item says what the real API did and what the fake does instead; the
+// fake's behavior is unchanged.
+//
+//   - type=uncategorized: the real API returned transfers between plan
+//     accounts and tracking-account entries along with uncategorized
+//     transactions, as the fake does, so a client must filter them out
+//     itself.
+//   - Split transactions: an existing transaction turned into a split by
+//     PATCH /transactions carrying subtransactions and category_id null
+//     kept its ID, cleared state, approval, and flag, as in the fake.
+//   - Duplicate import IDs: a create whose import_id is already on a
+//     transaction of the account answered 409, as in the fake.
+//   - last_modified_on: the real API's plan did not change it across
+//     about 30 writes in five minutes. The fake changes it on every
+//     write.
+//   - A created transaction with no category: the real API returns
+//     category_name "Uncategorized" with category_id null. The fake
+//     returns a null category_name.
+//   - A create carrying import_id: the real API sets import_payee_name to
+//     the payee name. The fake leaves it null.
+//   - A split parent's category_id: the real API returns the ID of the
+//     plan's internal "Split" category. The fake returns null.
+//   - Target underfunded amounts: the real API rounds them up to the
+//     cent; 120.00 over 7 months gave 17.15. The fake rounds up to the
+//     milliunit, giving 17.143, shown as 17.14.
+//   - Error details: the real API answered 404 with "Resource not
+//     found"; 409 with "a transaction with the same import_id already
+//     exists on the specified account"; a bad date with 400 "date must
+//     not be in the future or over 5 years ago"; goal_frequency weekly
+//     with a date with "goal frequency can only be combined with
+//     goal_target_date when monthly or yearly"; and goal_frequency
+//     without goal_target with "goal target is required when
+//     goal_frequency is specified". The fake's details are its own
+//     wording, and its date rule is the plan's first month instead of
+//     five years.
+//   - The month range: assigning in a future month extended the plan, so
+//     last_month became that month and the export gained the month after
+//     it. The fake's month range never grows, and months past last_month
+//     answer 404.
+//   - Rate limits: the real API sent no rate-limit header. The fake sends
+//     none either.
+//
 // Unverified against the real API: these behaviors follow the CLI's
 // fixtures or a reading of the spec that its text does not settle.
 //
-//   - What type=uncategorized returns. The fake lists every transaction
-//     with no category and no split lines, transfers and tracking-account
-//     entries included, as the CLI's fixtures say the API does.
 //   - The amounts on the Inflow: Ready to Assign category. The fake
 //     reports zero assigned, activity, and available in every month, as
 //     the CLI's fixtures show; income appears only in the month totals.
 //   - Ready to assign in past months once later months have assignments,
 //     and whether a negative assignment in a later month adds back.
 //   - goal_under_funded for a snoozed target, and the goal math above in
-//     general, including weekly targets and rounding of by-date shares.
+//     general, including weekly targets; the rounding of underfunded is
+//     known to differ, as listed above.
 //   - Whether the API records a money movement for each assigned-amount
 //     change, and how it groups them.
 //   - Whether payee categorization may change on transfer payees, and
 //     whether leaving "fixed" clears default_category_id.
-//   - The detail text of every error; only the status, id, and name come
-//     from the documentation.
+//   - The detail text of every error not listed above; only the status,
+//     id, and name come from the documentation.
 package fakeynab
