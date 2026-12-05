@@ -30,19 +30,27 @@ import (
 // every /v1 request in order with its method, path, query, and body, and
 // the fake's end state byte for byte.
 //
-// Two differences are allowed, and both are stated here:
+// Four differences are allowed, and each is stated here and in the help
+// of ynab mcp:
 //   - The command line resolves the plan with GET /v1/plans before its
 //     requests; the server resolved it once at start. So the command's
 //     log must be the call's log after one leading GET /v1/plans, except
 //     for plans_list and plans_get, whose records come from that endpoint
 //     and are read fresh on every call.
-//   - A listing tool leaves out the record fields its metadata lists as
-//     brief. The call's records must equal the command's with exactly
-//     those fields removed and the rest in the same order.
-//
-// The rewrites of an error message are the third, declared in mcp_call.go:
-// flags become argument names and a ynab command line becomes the tool
-// call. Each error case pins the whole text the agent receives.
+//   - A listing tool returns brief records unless the call sets full. The
+//     fields brief leaves out are pinned in diffBrief, apart from the
+//     registry, and a brief call's records must equal the command's with
+//     exactly those removed and the rest in the same order. A call with
+//     full must return the command's records as printed.
+//   - An error message names arguments instead of flags, and a tool call
+//     instead of a ynab command line. Each error case pins the whole text
+//     the agent receives as a literal.
+//   - The server's input schema refuses some arguments before any command
+//     runs, with its own message: a value of the wrong type, out of range,
+//     or not among the choices. For each such case the command must refuse
+//     the same input, send no write, and leave the fake as seeded, and its
+//     message is pinned too. A case with no command line says why, such as
+//     offset, which only the server takes.
 
 // diffCase is one tool call and the command line that makes the same
 // request.
@@ -51,13 +59,42 @@ type diffCase struct {
 	args string
 	// cli is the command's words and flags. The suite adds the machine
 	// format a script would use, and --allow-writes to a write that is not
-	// a dry run. nil marks a call the server refuses before any command
-	// runs, such as one its input schema rejects.
+	// a dry run. nil marks a call with no command line, and noCLI says why.
 	cli []string
 	// skip is how many of the command's records the call's offset skips.
 	skip int
 	// wantError is the call's whole error text when it must fail.
 	wantError string
+	// cliError marks a call the server's input schema refuses, the fourth
+	// difference: it is the command's own error text for the same input.
+	cliError string
+	// noCLI says why a call the server refuses has no command line.
+	noCLI string
+	// wantDetails pins the details the call returns, as JSON.
+	wantDetails string
+}
+
+// diffBrief is the record fields each listing tool leaves out unless the
+// call sets full, written out here so the suite does not take them from
+// the registry it checks.
+var diffBrief = map[string][]string{
+	"accounts_list": {"transfer_payee_id"},
+	"categories_list": {
+		"group_id", "target.cadence", "target.cadence_frequency", "target.day", "target.needs_whole_amount",
+		"target.created_month", "target.months_to_assign", "target.overall_funded", "target.overall_left",
+		"target.percent_complete", "target.snoozed_at",
+	},
+	"payees_list":         {"transfer_account_id"},
+	"scheduled_list":      {"account_id", "payee_id", "category_id", "transfer_account_id", "subtransactions.payee_id", "subtransactions.category_id", "subtransactions.transfer_account_id"},
+	"transactions_list":   diffTransactionBrief,
+	"transactions_review": diffTransactionBrief,
+}
+
+var diffTransactionBrief = []string{
+	"account_id", "payee_id", "category_id", "transfer_account_id", "transfer_transaction_id",
+	"matched_transaction_id", "import_id", "import_payee_name", "import_payee_name_original",
+	"subtransactions.payee_id", "subtransactions.category_id", "subtransactions.transfer_account_id",
+	"subtransactions.transfer_transaction_id",
 }
 
 // Seeded IDs the cases name.
@@ -89,7 +126,11 @@ var diffCases = []diffCase{
 	{tool: "accounts_list", args: `{"limit":0}`, cli: []string{"accounts", "list", "--limit", "0"}},
 	{tool: "accounts_list", args: `{"all":true}`, cli: []string{"accounts", "list", "--all"}},
 	{tool: "accounts_list", args: `{"all":true,"limit":3}`, cli: []string{"accounts", "list", "--all", "--limit", "3"}, wantError: "invalid_arguments: limit and all cannot be combined; give one"},
-	{tool: "accounts_list", args: `{"limit":-1}`, wantError: "invalid_arguments: limit: minimum: -1 is less than 0"},
+	{tool: "accounts_list", args: `{"limit":-1}`, cli: []string{"accounts", "list", "--limit", "-1"}, wantError: "invalid_arguments: limit: minimum: -1 is less than 0", cliError: "--limit must be zero or greater"},
+	{tool: "accounts_list", args: `{"limit":2.5}`, cli: []string{"accounts", "list", "--limit", "2.5"}, wantError: "invalid_arguments: limit: type: 2.5 has type \"number\", want \"integer\"", cliError: `invalid argument "2.5" for "--limit" flag: must be an integer`},
+	{tool: "accounts_list", args: `{"limit":1000001}`, noCLI: "the command takes any limit; the server bounds it so offset plus limit cannot overflow", wantError: "invalid_arguments: limit: maximum: 1000001 is greater than 1000000"},
+	{tool: "accounts_list", args: `{"offset":1000001}`, noCLI: "offset is the server's own argument", wantError: "invalid_arguments: offset: maximum: 1000001 is greater than 1000000"},
+	{tool: "accounts_list", args: `{"full":true}`, cli: []string{"accounts", "list", "--limit", "40"}},
 	{tool: "accounts_get", args: `{"account":"visa rewards"}`, cli: []string{"accounts", "get", "visa rewards"}},
 	{tool: "accounts_get", args: `{"account":"Old Credit Union"}`, cli: []string{"accounts", "get", "Old Credit Union"}},
 	{tool: "accounts_get", args: `{"account":"Chequing"}`, cli: []string{"accounts", "get", "Chequing"}, wantError: `rejected: account "Chequing" not found; closest names: "Checking", "Savings", "Cash", "Car Loan", "Brokerage"`},
@@ -99,7 +140,8 @@ var diffCases = []diffCase{
 		cli: []string{"accounts", "create", "Travel Card", "--type", "creditCard", "--balance", "-250.4"}},
 	{tool: "accounts_create", args: `{"name":"checking","type":"checking","balance":0}`,
 		cli: []string{"accounts", "create", "checking", "--type", "checking", "--balance", "0"}, wantError: `rejected: an account named "Checking" already exists (00000002-0000-4000-8000-000000000001)`},
-	{tool: "accounts_create", args: `{"name":"House","type":"mortgage","balance":0}`, wantError: "invalid_arguments: type: enum: mortgage does not equal any of: [checking savings cash creditCard otherAsset otherLiability]"},
+	{tool: "accounts_create", args: `{"name":"House","type":"mortgage","balance":0}`, cli: []string{"accounts", "create", "House", "--type", "mortgage", "--balance", "0"},
+		cliError: `invalid argument "mortgage" for "--type" flag: invalid --type value "mortgage": must be checking, savings, cash, creditCard, otherAsset, otherLiability`, wantError: "invalid_arguments: type: enum: mortgage does not equal any of: [checking savings cash creditCard otherAsset otherLiability]"},
 
 	{tool: "categories_list", args: `{}`, cli: []string{"categories", "list", "--limit", "40"}},
 	{tool: "categories_list", args: `{"month":"2026-12","hidden":true,"limit":10,"offset":5}`,
@@ -142,7 +184,8 @@ var diffCases = []diffCase{
 	{tool: "category_groups_create", args: `{"name":"Kids","dry_run":true}`, cli: []string{"category-groups", "create", "Kids", "--dry-run"}},
 	{tool: "category_groups_create", args: `{"name":"Kids"}`, cli: []string{"category-groups", "create", "Kids"}},
 	{tool: "category_groups_create", args: `{"name":"bills"}`, cli: []string{"category-groups", "create", "bills"}, wantError: `rejected: a category group named "Bills" already exists (00000003-0000-4000-8000-000000000003)`},
-	{tool: "category_groups_create", args: `{"name":"` + strings.Repeat("g", 51) + `"}`, wantError: `invalid_arguments: name: maxLength: "ggggggggggggggggggggggggggggggggggggggggggggggggggg" contains 51 Unicode code points, more than 50`},
+	{tool: "category_groups_create", args: `{"name":"` + strings.Repeat("g", 51) + `"}`, cli: []string{"category-groups", "create", strings.Repeat("g", 51)},
+		cliError: "NAME is 51 characters; the API allows at most 50", wantError: `invalid_arguments: name: maxLength: "ggggggggggggggggggggggggggggggggggggggggggggggggggg" contains 51 Unicode code points, more than 50`},
 	{tool: "category_groups_rename", args: `{"group":"Fun","name":"Leisure","dry_run":true}`, cli: []string{"category-groups", "rename", "Fun", "Leisure", "--dry-run"}},
 	{tool: "category_groups_rename", args: `{"group":"fun","name":"Leisure"}`, cli: []string{"category-groups", "rename", "fun", "Leisure"}},
 	{tool: "category_groups_rename", args: `{"group":"Credit Card Payments","name":"Cards"}`,
@@ -172,17 +215,19 @@ var diffCases = []diffCase{
 	{tool: "months_move", args: `{"amount":50,"from":"Vacation","to":"Groceries","dry_run":true,"offset":1}`,
 		cli: []string{"months", "move", "50", "--from", "Vacation", "--to", "Groceries", "--dry-run"}, skip: 1},
 	{tool: "months_move", args: `{"amount":25,"from":"Groceries","to":"ready-to-assign","month":"2026-11"}`,
-		cli: []string{"months", "move", "25", "--from", "Groceries", "--to", "ready-to-assign", "--month", "2026-11"}},
+		cli:         []string{"months", "move", "25", "--from", "Groceries", "--to", "ready-to-assign", "--month", "2026-11"},
+		wantDetails: `{"month":"2026-11","source":{"id":"00000004-0000-4000-8000-000000000009","name":"Everyday: Groceries","available_before":59.81,"available_after":34.81},"changes":[],"total":25}`},
 	{tool: "months_move", args: `{"amount":100,"from":"Dining Out","to":"Entertainment","force":true}`,
 		cli: []string{"months", "move", "100", "--from", "Dining Out", "--to", "Entertainment", "--force"}},
 	{tool: "months_move", args: `{"amount":100,"from":"Dining Out","to":"Groceries"}`,
 		cli: []string{"months", "move", "100", "--from", "Dining Out", "--to", "Groceries"}, wantError: "rejected: no money moved: Everyday: Dining Out has -$37.50 available in 2026-11, less than the $100.00 needed; move less, or take it from another source with from; force takes it anyway and leaves Everyday: Dining Out negative"},
-	{tool: "months_move", args: `{"amount":0,"from":"Vacation","to":"Groceries"}`, wantError: "invalid_arguments: amount: exclusiveMinimum: 0 is less than or equal to 0"},
-	{tool: "months_move", args: `{"amount":50,"from":"Vacation","to":"Groceries","offset":1}`, wantError: "invalid_arguments: offset pages a dry-run preview; set dry_run, or leave offset out"},
+	{tool: "months_move", args: `{"amount":0,"from":"Vacation","to":"Groceries"}`, cli: []string{"months", "move", "0", "--from", "Vacation", "--to", "Groceries"}, cliError: "AMOUNT must be positive", wantError: "invalid_arguments: amount: exclusiveMinimum: 0 is less than or equal to 0"},
+	{tool: "months_move", args: `{"amount":50,"from":"Vacation","to":"Groceries","offset":1}`, noCLI: "offset is the server's own argument", wantError: "invalid_arguments: offset pages a dry-run preview; set dry_run, or leave offset out"},
 	{tool: "months_cover", args: `{"category":"Dining Out","from":"Vacation","dry_run":true}`,
 		cli: []string{"months", "cover", "Dining Out", "--from", "Vacation", "--dry-run"}},
 	{tool: "months_cover", args: `{"category":"Entertainment","from":"ready-to-assign","month":"2026-11"}`,
-		cli: []string{"months", "cover", "Entertainment", "--from", "ready-to-assign", "--month", "2026-11"}},
+		cli:         []string{"months", "cover", "Entertainment", "--from", "ready-to-assign", "--month", "2026-11"},
+		wantDetails: `{"month":"2026-11","source":{"name":"ready to assign","available_before":1501.53,"available_after":1396.82},"changes":[{"id":"00000004-0000-4000-8000-00000000000f","name":"Fun: Entertainment","assigned_before":100,"assigned_after":204.71,"change":104.71}],"total":104.71}`},
 	{tool: "months_cover", args: `{"category":"Groceries","from":"Vacation"}`, cli: []string{"months", "cover", "Groceries", "--from", "Vacation"}},
 	{tool: "months_cover", args: `{"category":"Household Supplies","from":"Coffee"}`,
 		cli: []string{"months", "cover", "Household Supplies", "--from", "Coffee"}, wantError: "rejected: no money moved: Savings Goals: Coffee has $26.74 available in 2026-11, less than the $112.80 needed; take it from another source with from; force takes it anyway and leaves Savings Goals: Coffee negative"},
@@ -194,7 +239,8 @@ var diffCases = []diffCase{
 	{tool: "months_fund", args: `{"all_underfunded":true,"force":true,"dry_run":true,"offset":3}`,
 		cli: []string{"months", "fund", "--all-underfunded", "--force", "--dry-run"}, skip: 3},
 	{tool: "months_fund", args: `{"categories":["Bills: Electric","Groceries"],"from":"Emergency Fund"}`,
-		cli: []string{"months", "fund", "Bills: Electric", "Groceries", "--from", "Emergency Fund"}},
+		cli:         []string{"months", "fund", "Bills: Electric", "Groceries", "--from", "Emergency Fund"},
+		wantDetails: `{"month":"2026-11","source":{"id":"00000004-0000-4000-8000-000000000014","name":"Savings Goals: Emergency Fund","available_before":15200,"available_after":15138.51},"changes":[{"id":"00000004-0000-4000-8000-000000000003","name":"Bills: Electric","assigned_before":120,"assigned_after":131.49,"change":11.49},{"id":"00000004-0000-4000-8000-000000000009","name":"Everyday: Groceries","assigned_before":750,"assigned_after":800,"change":50}],"total":61.49}`},
 	{tool: "months_fund", args: `{"categories":["Rent"],"dry_run":true}`, cli: []string{"months", "fund", "Rent", "--dry-run"}},
 	{tool: "months_fund", args: `{"categories":["Bills: Electric"],"month":"2026-12","dry_run":true}`,
 		cli: []string{"months", "fund", "Bills: Electric", "--month", "2026-12", "--dry-run"}},
@@ -228,7 +274,8 @@ var diffCases = []diffCase{
 	{tool: "reports_spending", args: `{"by":"payee","since":"2026-09-01","until":"2026-10-31","limit":5}`,
 		cli: []string{"reports", "spending", "--by", "payee", "--since", "2026-09-01", "--until", "2026-10-31", "--limit", "5"}},
 	{tool: "reports_spending", args: `{"account":"Visa Rewards","month":"2026-10","limit":3,"offset":1}`,
-		cli: []string{"reports", "spending", "--account", "Visa Rewards", "--month", "2026-10", "--limit", "4"}, skip: 1},
+		cli: []string{"reports", "spending", "--account", "Visa Rewards", "--month", "2026-10", "--limit", "4"}, skip: 1,
+		wantDetails: `{"since":"2026-10-01","until":"2026-10-31","transactions":41,"outflows":-2366.28,"inflows":0,"net":-2366.28}`},
 	{tool: "reports_spending", args: `{"all":true,"by":"category","since":"2026-11-01"}`, cli: []string{"reports", "spending", "--all", "--by", "category", "--since", "2026-11-01"}},
 	{tool: "reports_spending", args: `{"month":"2026-10","since":"2026-10-01"}`, cli: []string{"reports", "spending", "--month", "2026-10", "--since", "2026-10-01"}, wantError: "invalid_arguments: month and since cannot be combined; give one"},
 	{tool: "reports_spending", args: `{"month":"2026-10","until":"2026-10-21"}`, cli: []string{"reports", "spending", "--month", "2026-10", "--until", "2026-10-21"}, wantError: "invalid_arguments: month and until cannot be combined; give one"},
@@ -241,7 +288,8 @@ var diffCases = []diffCase{
 
 	{tool: "transactions_list", args: `{}`, cli: []string{"transactions", "list", "--limit", "40"}},
 	{tool: "transactions_list", args: `{"since":"2026-11-01","category":"Groceries","limit":3,"offset":2}`,
-		cli: []string{"transactions", "list", "--since", "2026-11-01", "--category", "Groceries", "--limit", "5"}, skip: 2},
+		cli: []string{"transactions", "list", "--since", "2026-11-01", "--category", "Groceries", "--limit", "5"}, skip: 2,
+		wantDetails: `{"since":"2026-11-01","matching_lines_only":true,"total":-690.19}`},
 	{tool: "transactions_list", args: `{"unapproved":true,"min_amount":-50,"max_amount":0,"cleared":"uncleared"}`,
 		cli: []string{"transactions", "list", "--unapproved", "--min", "-50", "--max", "0", "--cleared", "uncleared", "--limit", "40"}},
 	{tool: "transactions_list", args: `{"all":true,"account":"checking","month":"2026-10"}`,
@@ -278,7 +326,7 @@ var diffCases = []diffCase{
 	{tool: "transactions_approve", args: `{"all_unapproved":true,"account":"Visa Rewards"}`, cli: []string{"transactions", "approve", "--all-unapproved", "--account", "Visa Rewards"}},
 	{tool: "transactions_approve", args: `{"ids":["` + amazonID + `"]}`, cli: []string{"transactions", "approve", amazonID}},
 	{tool: "transactions_approve", args: `{}`, cli: []string{"transactions", "approve"}, wantError: "rejected: give at least one transaction ID or all_unapproved"},
-	{tool: "transactions_approve", args: `{"all_unapproved":true,"offset":2}`, wantError: "invalid_arguments: offset pages a dry-run preview; set dry_run, or leave offset out"},
+	{tool: "transactions_approve", args: `{"all_unapproved":true,"offset":2}`, noCLI: "offset is the server's own argument", wantError: "invalid_arguments: offset pages a dry-run preview; set dry_run, or leave offset out"},
 	{tool: "transactions_categorize", args: `{"all_uncategorized":true,"category":"Dining Out","dry_run":true}`,
 		cli: []string{"transactions", "categorize", "--all-uncategorized", "--category", "Dining Out", "--dry-run"}},
 	{tool: "transactions_categorize", args: `{"all_uncategorized":true,"category":"Dining Out","dry_run":true,"offset":1}`,
@@ -303,7 +351,8 @@ var diffCases = []diffCase{
 	{tool: "transactions_flag", args: `{"ids":["` + amazonID + `","` + wholeFoodsID + `"],"flag":"purple","dry_run":true,"offset":1}`,
 		cli: []string{"transactions", "flag", amazonID, wholeFoodsID, "--flag", "purple", "--dry-run"}, skip: 1},
 	{tool: "transactions_flag", args: `{"ids":["` + amazonID + `","` + wholeFoodsID + `"],"flag":"none"}`, cli: []string{"transactions", "flag", amazonID, wholeFoodsID, "--flag", "none"}},
-	{tool: "transactions_flag", args: `{"ids":["` + amazonID + `"],"flag":"pink"}`, wantError: "invalid_arguments: flag: enum: pink does not equal any of: [red orange yellow green blue purple none]"},
+	{tool: "transactions_flag", args: `{"ids":["` + amazonID + `"],"flag":"pink"}`, cli: []string{"transactions", "flag", amazonID, "--flag", "pink"},
+		cliError: `invalid argument "pink" for "--flag" flag: invalid --flag value "pink": must be red, orange, yellow, green, blue, purple, none`, wantError: "invalid_arguments: flag: enum: pink does not equal any of: [red orange yellow green blue purple none]"},
 	{tool: "transactions_update", args: `{"ids":["` + amazonID + `"],"memo":"returns","dry_run":true}`, cli: []string{"transactions", "update", amazonID, "--memo", "returns", "--dry-run"}},
 	{tool: "transactions_update", args: `{"ids":["` + amazonID + `","` + wholeFoodsID + `"],"memo":"returns","dry_run":true,"offset":1}`,
 		cli: []string{"transactions", "update", amazonID, wholeFoodsID, "--memo", "returns", "--dry-run"}, skip: 1},
@@ -332,6 +381,48 @@ var diffCases = []diffCase{
 	{tool: "transactions_delete", args: `{"id":"` + missingID + `"}`, cli: []string{"transactions", "delete", missingID}, wantError: "api_error: not found: Transaction 00000006-0000-4000-8000-ffffffffffff not found"},
 	{tool: "transactions_import", args: `{"dry_run":true}`, cli: []string{"transactions", "import", "--dry-run"}},
 	{tool: "transactions_import", args: `{}`, cli: []string{"transactions", "import"}},
+
+	// full returns each record as the command prints it.
+	{tool: "categories_list", args: `{"full":true,"limit":5}`, cli: []string{"categories", "list", "--limit", "5"}},
+	{tool: "payees_list", args: `{"full":true,"limit":5,"offset":5}`, cli: []string{"payees", "list", "--limit", "10"}, skip: 5},
+	{tool: "scheduled_list", args: `{"full":true}`, cli: []string{"scheduled", "list", "--limit", "40"}},
+	{tool: "transactions_list", args: `{"full":true,"account":"Visa Rewards"}`, cli: []string{"transactions", "list", "--account", "Visa Rewards", "--limit", "40"}},
+	{tool: "transactions_review", args: `{"full":true}`, cli: []string{"transactions", "review", "--limit", "40"}},
+
+	// Values that look like flags, splits, or command lines stay as given.
+	{tool: "payees_get", args: `{"payee":"--costco"}`, cli: []string{"payees", "get", "--", "--costco"},
+		wantError: `rejected: payee "--costco" not found; closest names: "Costco", "Petco", "Comcast", "Target", "Venmo"`},
+	{tool: "categories_get", args: `{"category":"--target-date=2027-01"}`, cli: []string{"categories", "get", "--", "--target-date=2027-01"},
+		wantError: `rejected: category "--target-date=2027-01" not found; closest names: "Bills: Internet", "Fun: Entertainment", "Credit Card Payments: Visa Rewards", "Bills: Rent", "Bills: Water"`},
+	{tool: "categories_get", args: `{"category":"Fun: a--b"}`, cli: []string{"categories", "get", "Fun: a--b"},
+		wantError: `rejected: category "Fun: a--b" not found; closest names: "Fun: Gym", "Fun: Hobbies", "Bills: Rent", "Bills: Water", "Bills: Internet"`},
+	{tool: "payees_get", args: `{"payee":"ynab transactions list"}`, cli: []string{"payees", "get", "ynab transactions list"},
+		wantError: `rejected: payee "ynab transactions list" not found; closest names: "Transfer : Cash", "Ally Bank Interest", "Transfer : Savings", "Delta Air Lines", "Thai Basil"`},
+	{tool: "transactions_list", args: `{"payee":"--memo"}`, cli: []string{"transactions", "list", "--payee", "--memo"},
+		wantError: `rejected: payee "--memo" not found; closest names: "Venmo", "PG&E", "Shell", "Uber", "Petco"`},
+	{tool: "transactions_list", args: `{"memo":"a=b: --c ynab x"}`, cli: []string{"transactions", "list", "--memo", "a=b: --c ynab x", "--limit", "40"}},
+	{tool: "transactions_create", args: `{"account":"Checking","date":"today","amount":-5,"payee":"--New=Shop: ynab x","memo":"--memo=1: ynab payees list","dry_run":true}`,
+		cli: []string{"transactions", "create", "--account", "Checking", "--date", "today", "--amount", "-5", "--payee", "--New=Shop: ynab x", "--memo", "--memo=1: ynab payees list", "--dry-run"}},
+
+	// Refusals added with the fixes of this round.
+	{tool: "transactions_get", args: `{"id":""}`, cli: []string{"transactions", "get", ""}, wantError: `invalid_arguments: id: minLength: "" contains 0 Unicode code points, fewer than 1`, cliError: "an ID is empty; give each ID in full"},
+	{tool: "transactions_create", args: `{"account":"Checking","date":"today","amount":-10,"splits":[{"category":"Coffee","amount":-10}],"dry_run":true}`,
+		cli:       []string{"transactions", "create", "--account", "Checking", "--date", "today", "--amount", "-10", "--split", "Coffee=-10", "--dry-run"},
+		wantError: "invalid_arguments: splits: minItems: array length 1 is less than 2", cliError: "a split needs two or more --split lines; for one category, use --category"},
+	{tool: "transactions_create", args: `{"account":"Checking","date":"today","amount":-10,"splits":[{"category":"Fun=Games","amount":-5},{"category":"Coffee","amount":-5}]}`,
+		cli:       []string{"transactions", "create", "--account", "Checking", "--date", "today", "--amount", "-10", "--split", "Fun=Games=-5", "--split", "Coffee=-5"},
+		wantError: `invalid_arguments: splits: splits/items: splits/items/properties/category: pattern: "Fun=Games" does not match regular expression "^[^=]*$"`,
+		cliError:  `category "Fun" not found; closest names: "Bills: Rent", "Fun: Gym", "Bills: Phone", "Everyday: Pets", "Bills: Water"`},
+	{tool: "transactions_create", args: `{"account":"Checking","date":"2026-12-01","amount":-10,"payee":"Costco","dry_run":true}`,
+		cli:       []string{"transactions", "create", "--account", "Checking", "--date", "2026-12-01", "--amount", "-10", "--payee", "Costco", "--dry-run"},
+		wantError: "rejected: date 2026-12-01 is after today, 2026-11-25; the API refuses future dates"},
+	{tool: "transactions_update", args: `{"ids":["` + venmoID + `"],"splits":[{"category":"Coffee","amount":-45}]}`,
+		cli:       []string{"transactions", "update", venmoID, "--split", "Coffee=-45"},
+		wantError: "invalid_arguments: splits: minItems: array length 1 is less than 2", cliError: "a split needs two or more --split lines; for one category, use --category"},
+	{tool: "transactions_update", args: `{"ids":[""],"memo":"x"}`, cli: []string{"transactions", "update", "", "--memo", "x"}, wantError: `invalid_arguments: ids: ids/items: minLength: "" contains 0 Unicode code points, fewer than 1`, cliError: "an ID is empty; give each ID in full"},
+	{tool: "categories_update", args: `{"category":"Car Insurance","target_frequency":"monthly"}`,
+		cli:       []string{"categories", "update", "Car Insurance", "--target-frequency", "monthly"},
+		wantError: "rejected: category \"Car Insurance\" has a target of $1,440.00 yearly; changing how often it repeats changes what the amount means, so give target_amount with target_frequency monthly"},
 }
 
 // diffFixture is the MCP fixture with a second fake for the command line.
@@ -542,14 +633,31 @@ func (f *diffFixture) compare(t *testing.T, c diffCase) (string, int) {
 	callLog := requestLog(t, f.fakeURL)
 	callState := fetch(t, f.fakeURL+"/_fake/state")
 
-	if c.cli == nil {
+	if c.cli == nil || c.cliError != "" {
 		if !result.IsError || text != c.wantError {
 			t.Errorf("result = isError %t, %q\nwant the error %q", result.IsError, text, c.wantError)
 		}
 		if len(callLog) > 0 || !bytes.Equal(callState, seed) {
 			t.Errorf("a call the server refuses sent %d requests or changed the fake", len(callLog))
 		}
-		return "refused by the server", 0
+		if c.cli == nil {
+			if c.noCLI == "" {
+				t.Errorf("a case without a command line must say why in noCLI")
+			}
+			return "refused by the server", 0
+		}
+		// The fourth difference: the schema refused it, and the command
+		// must refuse the same input without writing.
+		args := f.cliArgs(c)
+		run, _ := f.runCLI(args)
+		if run.err == nil || run.err.Error() != c.cliError {
+			t.Errorf("ynab %s: err %v\nwant the refusal %q", strings.Join(args, " "), run.err, c.cliError)
+		}
+		cliLog := requestLog(t, f.cliURL)
+		if slices.ContainsFunc(cliLog, func(call loggedCall) bool { return call.Method != http.MethodGet }) || !bytes.Equal(fetch(t, f.cliURL+"/_fake/state"), seed) {
+			t.Errorf("the command wrote or changed the fake while refusing: %+v", cliLog)
+		}
+		return "refused by both", 0
 	}
 
 	args := f.cliArgs(c)
@@ -572,6 +680,7 @@ func (f *diffFixture) compare(t *testing.T, c diffCase) (string, int) {
 		if want := errorCategory(run.err); category != want {
 			t.Errorf("category %s, but the command's failure (exit %d) is %s", category, status.Code(run.err), want)
 		}
+		compareFailure(t, text, args, run, note)
 		return "refusal", compared
 	}
 	if result.IsError {
@@ -600,6 +709,9 @@ func (f *diffFixture) compare(t *testing.T, c diffCase) (string, int) {
 	}
 	if want, _ := json.Marshal(note.details); note.details != nil && !sameJSON(t, got.Details, want) {
 		t.Errorf("details %s, the command noted %s", got.Details, want)
+	}
+	if c.wantDetails != "" && !sameJSON(t, got.Details, []byte(c.wantDetails)) {
+		t.Errorf("details %s\nwant %s", got.Details, c.wantDetails)
 	}
 	if f.collection(c.tool) {
 		if got.Matched == nil || note.matched == nil || *got.Matched != *note.matched || got.Returned == nil || *got.Returned != len(got.Records) {
@@ -676,6 +788,46 @@ func (f *diffFixture) compareRequests(t *testing.T, tool string, call, command [
 	return len(call)
 }
 
+// compareFailure checks what a failed call's text carries besides its
+// first line against the failed command: the records it printed before
+// failing, its stderr lines as notices, and no summary, since a failed
+// command notes none.
+func compareFailure(t *testing.T, text string, args []string, run cliRun, note runNote) {
+	t.Helper()
+	var records []json.RawMessage
+	var notices []string
+	lines := strings.Split(text, "\n")
+	for i := 1; i < len(lines); i++ {
+		switch line := lines[i]; {
+		case line == "Records the command applied before the failure:" && i+1 < len(lines):
+			i++
+			if err := json.Unmarshal([]byte(lines[i]), &records); err != nil {
+				t.Fatalf("the applied records are not JSON: %v\n%s", err, lines[i])
+			}
+		case strings.HasPrefix(line, "Notice: "):
+			notices = append(notices, strings.TrimPrefix(line, "Notice: "))
+		default:
+			t.Errorf("unexpected line %d of the error text: %q", i, line)
+		}
+	}
+	var want []json.RawMessage
+	if strings.TrimSpace(run.stdout) != "" {
+		want = cliRecords(t, args, run.stdout)
+	}
+	if len(records) != len(want) {
+		t.Fatalf("the error text holds %d applied records, the command printed %d", len(records), len(want))
+	}
+	for i := range want {
+		if !sameJSON(t, records[i], want[i]) {
+			t.Errorf("applied record %d =\n%s\nthe command printed\n%s", i, records[i], want[i])
+		}
+	}
+	checkNotices(t, notices, run.stderr, note.summary)
+	if note.summary != "" {
+		t.Errorf("the failed command noted the summary %q, which the error text does not carry", note.summary)
+	}
+}
+
 // compareRecords checks the call's records against the command's after
 // the case's skip: equal values once the tool's brief fields are dropped
 // from the command's, and in the text copy, which keeps the server's
@@ -687,7 +839,20 @@ func (f *diffFixture) compareRecords(t *testing.T, c diffCase, args []string, st
 	if len(got) != len(want) {
 		t.Fatalf("records = %d, ynab %s printed %d after skipping %d", len(got), strings.Join(args, " "), len(want), c.skip)
 	}
-	brief := mcpRegistry[strings.Join(f.spec(t, c.tool).path, " ")].(mcpExposed).tool.brief
+	brief := diffBrief[c.tool]
+	if strings.Contains(c.args, `"full":true`) {
+		// Whole records: no field is dropped, and the text keeps the
+		// command's bytes.
+		for i := range want {
+			if !sameJSON(t, got[i], want[i]) {
+				t.Errorf("record %d =\n%s\nynab printed\n%s", i, got[i], want[i])
+			}
+			if i < len(inText) && !bytes.Equal(compact(t, inText[i]), compact(t, want[i])) {
+				t.Errorf("record %d in the text =\n%s\nynab printed\n%s", i, inText[i], want[i])
+			}
+		}
+		return
+	}
 	for i := range want {
 		var gotValue, wantValue map[string]any
 		if err := json.Unmarshal(got[i], &gotValue); err != nil {
@@ -840,7 +1005,7 @@ func (f *diffFixture) pageThrough(t *testing.T, name string) {
 	if len(got) != len(want) || len(got) != *note.matched {
 		t.Fatalf("pages hold %d records, the command listed %d and matched %d", len(got), len(want), *note.matched)
 	}
-	brief := mcpRegistry[strings.Join(path, " ")].(mcpExposed).tool.brief
+	brief := diffBrief[name]
 	for i := range want {
 		var gotValue, wantValue map[string]any
 		_ = json.Unmarshal(got[i], &gotValue)
