@@ -55,8 +55,10 @@ accounts, since the API ignores it. --category takes an ID, an exact
 name, or "Group: Name"; a Credit Card Payments category is refused, since
 the API ignores it and a card payment is a transfer. --cleared defaults
 to uncleared and --approved to false, as in the API. --flag sets a color.
---import-id is at most 36 characters; one already on a transaction is
-refused by the API.
+--import-id is at most 36 characters. The API refuses one already on a
+transaction of the account, and the error names that transaction, so a
+create retried after an uncertain result never records it twice.
+'transactions list --import-id' also finds it.
 
 --split CATEGORY=AMOUNT[:memo] may repeat to create a split; the amounts
 must sum to --amount and --category is then refused. The API cannot
@@ -118,7 +120,7 @@ the create. A dry run makes every read and skips the create.
 			if err != nil {
 				var apiErr *ynab.Error
 				if errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict && importID != "" {
-					return fmt.Errorf("import id %q is already on a transaction: %w", importID, err)
+					return s.duplicateImport(cmd, change.AccountID, importID, err)
 				}
 				return err
 			}
@@ -196,7 +198,24 @@ var transactionsCreateTool = mcpTool{
 		"memo":      {description: "Memo text"},
 		"approved":  {value: boolValue{}, description: "Whether the transaction is approved; false, awaiting approval, by default"},
 		"flag":      {description: "Flag color"},
-		"import-id": {value: textValue{maxLength: maxImportIDLength}, description: "Import ID, at most 36 characters; the API refuses one already on a transaction"},
+		"import-id": {value: textValue{maxLength: maxImportIDLength}, description: "Import ID, at most 36 characters. Give one to retry safely after an uncertain result: a repeat is refused and names the transaction that has it"},
 		"split":     {name: "splits", value: splitLinesValue{}, description: "The lines of a split transaction, two or more, which must sum to amount. Cannot be combined with category"},
 	},
+}
+
+// duplicateImport is the error for a create the API refused because the
+// account already has a transaction with importID: it names that
+// transaction, so a create retried after an uncertain result can be
+// reconciled. When the lookup fails, the API's error stands.
+func (s *writeSession) duplicateImport(cmd *cobra.Command, accountID, importID string, err error) error {
+	existing, lookupErr := s.client.AccountTransactions(cmd.Context(), s.plan.ID, accountID, ynab.TransactionFilter{SinceDate: s.plan.FirstMonth})
+	if lookupErr == nil {
+		for _, tx := range existing {
+			if render.Text(tx.ImportID) == importID {
+				return fmt.Errorf("nothing created: import id %q is already on transaction %s (%s, %s, %s); see it with ynab transactions get %s",
+					importID, tx.ID, tx.Date, render.Text(tx.PayeeName), tx.Amount.Format(s.plan.CurrencyFormat), tx.ID)
+			}
+		}
+	}
+	return fmt.Errorf("nothing created: import id %q is already on a transaction of the account: %w", importID, err)
 }

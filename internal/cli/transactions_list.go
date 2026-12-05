@@ -23,6 +23,7 @@ type transactionFilters struct {
 	flag       string
 	max        *ynab.Amount
 	memo       string
+	importID   string
 	min        *ynab.Amount
 	payeeID    string
 }
@@ -44,7 +45,8 @@ func (f transactionFilters) matching(tx ynab.Transaction) (ynab.Amount, bool) {
 		f.flag != "" && !f.flagMatches(tx) ||
 		f.min != nil && tx.Amount < *f.min ||
 		f.max != nil && tx.Amount > *f.max ||
-		f.memo != "" && !memoMatches(tx, f.memo) {
+		f.memo != "" && !memoMatches(tx, f.memo) ||
+		f.importID != "" && render.Text(tx.ImportID) != f.importID {
 		return 0, false
 	}
 	if !f.byName() {
@@ -101,7 +103,7 @@ func memoMatches(tx ynab.Transaction, memo string) bool {
 
 func newTransactionsList(a *app) *cobra.Command {
 	var output outputFlags
-	var account, category, payee, since, until, month, cleared, flag, memo, minText, maxText string
+	var account, category, payee, since, until, month, cleared, flag, memo, importID, minText, maxText string
 	var unapproved, uncategorized bool
 	command := &cobra.Command{
 		Use: "list", Short: "List the plan's transactions with filters",
@@ -123,9 +125,10 @@ and --uncategorized keep transactions awaiting approval or a category.
 between plan accounts, since those do not need categories.
 --cleared takes uncleared, cleared, or reconciled. --flag takes a color or
 none for unflagged. --memo keeps memos containing the text, ignoring
-case, on the transaction or any line. --min and --max bound the signed
-amount: outflows are negative, so --max -100 keeps outflows of 100 or
-more and --min 0 keeps inflows.
+case, on the transaction or any line. --import-id keeps the transaction
+with that import ID, such as one 'transactions create --import-id' gave.
+--min and --max bound the signed amount: outflows are negative, so --max
+-100 keeps outflows of 100 or more and --min 0 keeps inflows.
 
 The API serves the request from the most specific of the account, month,
 and plan listings, with --since, --until, and one of --unapproved or
@@ -144,7 +147,7 @@ compact JSON in the subtransactions cell, with one row per transaction.
   ynab transactions list --jsonl >> history.jsonl`,
 		Args: cobra.NoArgs,
 		RunE: run(func(cmd *cobra.Command, _ []string) error {
-			filters := transactionFilters{cleared: cleared, flag: flag, memo: memo, Query: register.Query{Unapproved: unapproved, Uncategorized: uncategorized}}
+			filters := transactionFilters{cleared: cleared, flag: flag, memo: memo, importID: importID, Query: register.Query{Unapproved: unapproved, Uncategorized: uncategorized}}
 			var err error
 			if filters.Since, err = input.OptionalDate(since, a.deps.now()); err != nil {
 				return err
@@ -256,6 +259,7 @@ compact JSON in the subtransactions cell, with one row per transaction.
 	bindEnumFlag(command, &cleared, "cleared", "state", "Cleared state: uncleared, cleared, reconciled", clearedStates...)
 	bindEnumFlag(command, &flag, "flag", "color", "Flag color, or none for unflagged", flagColors...)
 	command.Flags().StringVar(&memo, "memo", "", "Memo contains this text, ignoring case")
+	command.Flags().StringVar(&importID, "import-id", "", "Only the transaction with this import ID")
 	command.Flags().StringVar(&minText, "min", "", "Smallest signed amount, such as -100 or 0")
 	command.Flags().StringVar(&maxText, "max", "", "Largest signed amount, such as -50")
 	completeFlags(command, a.completeAccounts(), "account")
@@ -302,7 +306,7 @@ func transactionSummary(count int, total ynab.Amount, matchingLines bool, curren
 }
 
 var transactionsListTool = mcpTool{
-	description: `Search the plan's register and return the matching transactions, oldest first. Filters combine with AND: account, category, payee, a date range (since and until, or month), unapproved, uncategorized, cleared, flag, memo text, and signed amount bounds. month and since or until combine to the dates where they overlap, which details echoes as since and until. Without since or month the API looks back one year, and since records come oldest first, set since or month to see recent activity. A split is one record with its lines in subtransactions, and category and payee filters match a split by any of its lines. details gives the count and net total of every match, even when records stop at limit; under a category or payee filter the total counts only the matching lines. For totals by category or payee over a period, reports_spending is cheaper.`,
+	description: `Search the plan's register and return the matching transactions, oldest first. Filters combine with AND: account, category, payee, a date range (since and until, or month), unapproved, uncategorized, cleared, flag, memo text, import ID, and signed amount bounds. month and since or until combine to the dates where they overlap, which details echoes as since and until. Without since or month the API looks back one year, and since records come oldest first, set since or month to see recent activity. A split is one record with its lines in subtransactions, and category and payee filters match a split by any of its lines. details gives the count and net total of every match, even when records stop at limit; under a category or payee filter the total counts only the matching lines. For totals by category or payee over a period, reports_spending is cheaper.`,
 	effect:      mcpReads,
 	record:      reflect.TypeFor[transactionRecord](),
 	recordDoc:   "Transaction",
@@ -314,6 +318,7 @@ var transactionsListTool = mcpTool{
 		"month":         {description: "Only this month: current, YYYY-MM, or YYYY-MM-01"},
 		"uncategorized": {description: "Only transactions that need a category; tracking-account transactions and transfers between plan accounts never do"},
 		"min":           {name: "min_amount", value: amountValue{}, description: "Smallest signed amount to keep; outflows are negative, so 0 keeps only inflows and -100 drops outflows larger than 100"},
+		"import-id":     {description: "Only the transaction with this import ID; set since for one older than a year"},
 		"max":           {name: "max_amount", value: amountValue{}, description: "Largest signed amount to keep; outflows are negative, so -100 keeps outflows of 100 or more"},
 	},
 }

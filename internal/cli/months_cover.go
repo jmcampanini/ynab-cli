@@ -2,6 +2,8 @@ package cli
 
 import (
 	"fmt"
+	"github.com/jmcampanini/ynab-cli/internal/categoryview"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/spf13/cobra"
@@ -36,9 +38,6 @@ then one or two writes, the source first.
 				return err
 			}
 			currency := ms.plan.CurrencyFormat
-			if target.category.Available >= 0 {
-				return ms.printCategories(cmd, output, nil, fmt.Sprintf("nothing to cover: %s has %s available in %s", target.qualifiedName(), target.category.Available.Format(currency), ms.shortMonth()))
-			}
 			source, err := ms.source(from)
 			if err != nil {
 				return err
@@ -46,13 +45,19 @@ then one or two writes, the source first.
 			if source.same(moneySource{category: target}) {
 				return fmt.Errorf("--from names %s, the category to cover", target.qualifiedName())
 			}
+			if target.category.Available >= 0 {
+				ms.noteMoneyMove(cmd, source, 0, nil)
+				return ms.printCategories(cmd, output, nil, fmt.Sprintf("nothing to cover: %s has %s available in %s", target.qualifiedName(), target.category.Available.Format(currency), ms.shortMonth()))
+			}
 			shortfall := -target.category.Available
 			if err := ms.checkAvailable(source, shortfall, force, ""); err != nil {
 				return err
 			}
 
 			rest := fmt.Sprintf(" %s with %s from %s in %s", target.qualifiedName(), shortfall.Format(currency), source.name(), ms.shortMonth())
-			return ms.apply(cmd, output, ms.transfer(source, moneySource{category: target}, shortfall), render.WriteSummary(ms.dryRun, "covered", "cover", rest))
+			writes := ms.transfer(source, moneySource{category: target}, shortfall)
+			ms.noteMoneyMove(cmd, source, shortfall, writes)
+			return ms.apply(cmd, output, writes, render.WriteSummary(ms.dryRun, "covered", "cover", rest))
 		}),
 	}
 	output.bind(command, true)
@@ -64,4 +69,18 @@ then one or two writes, the source first.
 	command.ValidArgsFunction = a.completeCategories()
 	completeFlags(command, a.completeSources(), "from")
 	return command
+}
+
+var monthsCoverTool = mcpTool{
+	description: `Bring an overspent category's available back to zero by moving exactly its shortfall from a source, and return both rows as stored. A category that is not overspent is left alone. Refused when the source has less available than the shortfall, unless force is set.`,
+	effect:      mcpAdjusts,
+	record:      reflect.TypeFor[categoryview.WriteRecord](),
+	recordDoc:   "Category",
+	details:     reflect.TypeFor[monthWriteDetails](),
+	operands:    []mcpOperand{{name: "category", description: `The overspent category: ID, exact name, or "Group: Name"`}},
+	args: map[string]mcpArg{
+		"month": {description: "Month to write: current, YYYY-MM, or YYYY-MM-01"},
+		"from":  {description: `Source: a category ID, exact name, or "Group: Name", or ready-to-assign`},
+		"force": {description: "Take the shortfall even when the source has less available, leaving it negative"},
+	},
 }

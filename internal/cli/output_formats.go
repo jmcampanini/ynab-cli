@@ -211,10 +211,17 @@ Scheduled transaction (scheduled list, scheduled get):
   flag_name             omitted when unset
   transfer_account      account name; omitted unless a transfer
   transfer_account_id   string; omitted unless a transfer
-  subtransactions       array of lines with id, payee, payee_id,
-                        category, category_id, memo, amount,
-                        transfer_account, transfer_account_id; omitted
-                        unless a split. CSV keeps the array in one cell.
+  subtransactions       array of lines; omitted unless a split. CSV
+                        keeps the array in one cell.
+    id                    string
+    payee                 string; omitted when absent
+    payee_id              string; omitted when absent
+    category              string; omitted when uncategorized
+    category_id           string; omitted when uncategorized
+    memo                  string; omitted when empty
+    amount                amount
+    transfer_account      account name; omitted unless a transfer
+    transfer_account_id   string; omitted unless a transfer
 
 Money movement (money-movements list):
   id         string

@@ -3,6 +3,8 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"github.com/jmcampanini/ynab-cli/internal/categoryview"
+	"reflect"
 	"strings"
 
 	"github.com/jmcampanini/ynab-cli/internal/input"
@@ -55,7 +57,9 @@ Three reads then one or two writes.
 			}
 
 			rest := fmt.Sprintf(" %s from %s to %s in %s", amount.Format(ms.plan.CurrencyFormat), source.name(), target.name(), ms.shortMonth())
-			return ms.apply(cmd, output, ms.transfer(source, target, amount), render.WriteSummary(ms.dryRun, "moved", "move", rest))
+			writes := ms.transfer(source, target, amount)
+			ms.noteMoneyMove(cmd, source, amount, writes)
+			return ms.apply(cmd, output, writes, render.WriteSummary(ms.dryRun, "moved", "move", rest))
 		}),
 	}
 	output.bind(command, true)
@@ -84,4 +88,19 @@ func (ms *monthSession) endpoints(from, to string) (source, target moneySource, 
 		return source, target, fmt.Errorf("--from and --to both name %s; nothing would move", source.name())
 	}
 	return source, target, nil
+}
+
+var monthsMoveTool = mcpTool{
+	description: `Move an amount of assigned money from one category to another, or to or from ready to assign, and return the changed rows as stored. Refused when the source has less available than amount, unless force is set.`,
+	effect:      mcpAdjusts,
+	record:      reflect.TypeFor[categoryview.WriteRecord](),
+	recordDoc:   "Category",
+	details:     reflect.TypeFor[monthWriteDetails](),
+	operands:    []mcpOperand{{name: "amount", value: amountValue{positive: true}, description: "Amount to move in currency units"}},
+	args: map[string]mcpArg{
+		"month": {description: "Month to write: current, YYYY-MM, or YYYY-MM-01"},
+		"from":  {description: `Source: a category ID, exact name, or "Group: Name", or ready-to-assign`},
+		"to":    {description: `Destination: a category ID, exact name, or "Group: Name", or ready-to-assign`},
+		"force": {description: "Move even when the source has less available, leaving it negative"},
+	},
 }

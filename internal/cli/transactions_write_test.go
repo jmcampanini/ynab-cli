@@ -578,11 +578,17 @@ func TestCreateClaimsANewPayeeOnlyFromTheStoredRecord(t *testing.T) {
 }
 
 func TestDuplicateImportIDNamesTheImportID(t *testing.T) {
-	h := newHarness(t)
-
-	out, err := h.execute(t, "transactions", "create", "--account", "Visa", "--date", "today", "--amount", "-1", "--import-id", "dup", "--allow-writes")
-
-	if err == nil || out != "" || status.Code(err) != status.ExitFailure || !strings.Contains(err.Error(), `import id "dup" is already on a transaction: conflict`) {
-		t.Errorf("create with a duplicate import id = %q, %v (exit %d)", out, err, status.Code(err))
+	tests := []struct{ importID, want string }{
+		// t3 in the fixture is the Visa transaction with this import id.
+		{"YNAB:-12340:2026-09-10:1", `nothing created: import id "YNAB:-12340:2026-09-10:1" is already on transaction t3 (2026-09-10, Amazon, -$12.34); see it with ynab transactions get t3`},
+		// The stub refuses "dup" though no transaction has it.
+		{"dup", `nothing created: import id "dup" is already on a transaction of the account: conflict`},
+	}
+	for _, test := range tests {
+		h := newHarness(t)
+		out, err := h.execute(t, "transactions", "create", "--account", "Visa", "--date", "today", "--amount", "-1", "--import-id", test.importID, "--allow-writes")
+		if err == nil || out != "" || status.Code(err) != status.ExitFailure || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("create with import id %q = %q, %v (exit %d), want %q", test.importID, out, err, status.Code(err), test.want)
+		}
 	}
 }

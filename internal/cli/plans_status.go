@@ -44,10 +44,10 @@ type statusCategory struct {
 // the categories 'categories list' shows, including Uncategorized but
 // leaving out hidden ones and the internal inflow row. Closed accounts
 // in import error are left out.
-func newPlanStatus(month ynab.Month, groups []ynab.CategoryGroup, accounts []ynab.Account, unapproved, uncategorized []ynab.Transaction) (statusRecord, error) {
+func newPlanStatus(month ynab.Month, groups []ynab.CategoryGroup, accounts []ynab.Account, unapproved, uncategorized []ynab.Transaction) (statusRecord, []categoryview.Record, error) {
 	listing, err := categoryview.List(groups, ynab.CategoriesByID(month.Categories), month.Month, false)
 	if err != nil {
-		return statusRecord{}, err
+		return statusRecord{}, nil, err
 	}
 	status := statusRecord{
 		AgeOfMoney:          month.AgeOfMoney,
@@ -79,7 +79,7 @@ func newPlanStatus(month ynab.Month, groups []ynab.CategoryGroup, accounts []yna
 			status.ImportErrorAccounts = append(status.ImportErrorAccounts, account.Name)
 		}
 	}
-	return status, nil
+	return status, listing.Records(), nil
 }
 
 // fields renders the summary for human output, naming the categories and
@@ -131,7 +131,9 @@ month, the categories endpoint, the accounts endpoint, then the
 unapproved and uncategorized listings, to which the
 API's one-year default window applies. --jsonl prints one object with
 the counts and totals, each overspent and underfunded category with its
-amount, and the import-error account names. Exit 0 whether or not
+amount, and the import-error account names. For a future month, a
+future-refill-funding warning on stderr names each refill target whose
+underfunded amount the web app may disagree with. Exit 0 whether or not
 anything needs attention.
 
 ` + planHelp + "\n\n" + monthHelp + "\n\n" + configHelp + "\n\n" + outputHelp,
@@ -173,10 +175,11 @@ anything needs attention.
 				return err
 			}
 
-			status, err := newPlanStatus(month, groups, accounts, unapproved, uncategorized)
+			status, rows, err := newPlanStatus(month, groups, accounts, unapproved, uncategorized)
 			if err != nil {
 				return err
 			}
+			a.warnFutureRefill(cmd, rows, plan.CurrencyFormat)
 			out := cmd.OutOrStdout()
 			if output.machine() {
 				return writeRecords(out, output, []statusRecord{status})

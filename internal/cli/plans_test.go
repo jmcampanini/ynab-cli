@@ -155,7 +155,7 @@ func TestPlanStatusUnderfundedAndImportErrorsFromFixtures(t *testing.T) {
 	month := ynab.Month{Month: "2026-09-01", Categories: groups[0].Categories}
 	accounts := []ynab.Account{{Name: "Open", DirectImportInError: true}, {Name: "Closed", Closed: true, DirectImportInError: true}}
 
-	status, err := newPlanStatus(month, groups, accounts, nil, nil)
+	status, _, err := newPlanStatus(month, groups, accounts, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestPlanStatusCountsUncategorizedButNotInflowOverspending(t *testing.T) {
 	}}}
 	month := ynab.Month{Month: "2026-09-01", Categories: groups[0].Categories}
 
-	status, err := newPlanStatus(month, groups, nil, nil, nil)
+	status, _, err := newPlanStatus(month, groups, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
