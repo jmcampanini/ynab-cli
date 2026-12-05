@@ -53,18 +53,32 @@
 // (unapproved or uncategorized) and default since_date to one year back,
 // except the month listing. plan_id also accepts "last-used" and
 // "default", both meaning the first plan; month accepts "current".
-// Any other route answers 404.1 not_found.
+// Any other route answers 404.1 not_found, including these endpoints of
+// the real API, which the fake does not implement:
+//
+//   - POST, PUT, and DELETE of scheduled transactions
+//   - DELETE /plans/{plan_id}/payees/{payee_id}
+//   - GET /plans/{plan_id}/payee_locations/{id} and
+//     GET /plans/{plan_id}/payees/{payee_id}/payee_locations
+//   - the legacy /budgets paths, which the current spec replaced with
+//     /plans
+//
+// Requests use the scheme "Bearer" in any letter case.
 //
 // Control endpoints, outside /v1 and without authentication:
 //
 //	GET  /_fake/health    200 when serving
-//	GET  /_fake/requests  every /v1 request since start or reset, in order
+//	GET  /_fake/requests  every request outside /_fake since start or reset, in order
 //	GET  /_fake/state     canonical JSON of the whole state
 //	POST /_fake/reset     restore the seed and clear the request log
 //
-// Determinism: the seed and every "now" derive from Options.Now, and new
-// IDs come from one counter per entity kind, so the same requests
-// against the same Now give the same responses and the same state.
+// The request log keeps each body as parsed JSON, null when empty, or a
+// JSON string of the raw text when it does not parse.
+//
+// Determinism: the seed and every "now" derive from Options.Now, read in
+// UTC, and new IDs come from one counter per entity kind, so the same
+// requests against the same Now give the same responses and the same
+// state.
 //
 // Simplifications versus the real API:
 //
@@ -72,27 +86,33 @@
 //     plus activity, where carryover is the previous month's available
 //     floored at zero. Ready to assign for a month is all income and
 //     uncategorized activity through that month, less everything assigned
-//     through that month and the overspending of earlier months.
-//     Assigning in a future month does not lower an earlier month's ready
-//     to assign. Uncategorized activity on plan accounts is charged to
-//     ready to assign in its month.
+//     through that month and the overspending of earlier months. For the
+//     current month and later ones, what is already assigned in later
+//     months is also deducted; past months keep the value they closed
+//     with. Uncategorized activity on plan accounts is charged to ready to
+//     assign in its month.
 //   - Credit cards: spending on a card is treated like cash spending.
 //     Credit card payment categories exist, but they only hold what is
 //     assigned to them and never receive activity, and overspending on a
-//     card is treated as cash overspending.
-//   - The Inflow: Ready to Assign category reports zero amounts in every
-//     month; income appears in the month totals instead.
-//   - Targets: monthly funding and debt targets ask for the target each
-//     month; set-aside needs ask for the target from the month's
-//     assignment, refill needs and balance targets count the carryover;
-//     by-date and yearly targets spread what is left evenly over the
-//     months to the target date; weekly needs ask for the target once per
-//     occurrence of goal_day in the month. A target snoozed in a month
-//     asks for nothing that month. A new target created from goal_target
-//     alone is a monthly NEED with goal_needs_whole_amount true.
+//     card is treated as cash overspending. A card's starting balance is
+//     income like any other account's, so a card opened with debt lowers
+//     ready to assign.
+//   - Targets: monthly funding and debt targets need the target from the
+//     month's assignment. Monthly and weekly NEED targets need the target,
+//     or the target once per goal_day weekday in the month, from the
+//     month's assignment when goal_needs_whole_amount is true (set aside)
+//     and from carryover plus assignment when it is false (refill).
+//     Balance targets need the target from carryover plus assignment.
+//     By-date balance targets and yearly NEED targets accumulate whatever
+//     goal_needs_whole_amount says: they need the carryover plus an even
+//     share of what is left over the months through the target date.
+//     Underfunded is what is needed less what is funded, so a negative
+//     assignment raises it; overall funded is floored at zero. A target
+//     snoozed in a month asks for nothing that month. A new target created
+//     from goal_target alone is a monthly NEED with
+//     goal_needs_whole_amount true.
 //   - Assigning money records a money movement from or to ready to assign
-//     in a new money movement group. The real API's recording rules are
-//     not documented.
+//     in a new money movement group.
 //   - Imports: POST /transactions/import always imports nothing, as the
 //     spec now documents. Created transactions with an import_id are not
 //     matched against existing ones, so matched_transaction_id is null.
@@ -100,16 +120,39 @@
 //   - Dates: a transaction may not be dated in the future or before the
 //     plan's first month. Months outside first_month..last_month answer
 //     404; the plan's month range never grows.
-//   - Payees: default_category_id is always null, categorization is
-//     "history" ("none" for transfer payees), and there are no payee
-//     locations or rename rules.
+//   - Payees: categorization and default_category_id are stored and
+//     validated as the spec's SavePayee describes, but a fixed category
+//     is not applied to new transactions. There are no payee locations or
+//     rename rules.
 //   - Accounts: debt_* fields are empty or null; age_of_money is a fixed
 //     seed value per month, null for months without one.
 //   - Delta requests stamp an entity with a new server knowledge whenever
-//     its rendering changes, derived amounts included.
+//     its rendering changes, derived amounts included. Transactions and
+//     scheduled transactions are compared on their own fields only, so a
+//     renamed account, payee, or category does not mark them.
 //   - The rate limit, when enabled, counts requests per token since start
 //     or reset rather than over a rolling hour, since the fake's clock
 //     does not move.
 //   - Bulk updates that name an unknown transaction answer 400 for the
 //     whole request; nothing is applied.
+//
+// Unverified against the real API: these behaviors follow the CLI's
+// fixtures or a reading of the spec that its text does not settle.
+//
+//   - What type=uncategorized returns. The fake lists every transaction
+//     with no category and no split lines, transfers and tracking-account
+//     entries included, as the CLI's fixtures say the API does.
+//   - The amounts on the Inflow: Ready to Assign category. The fake
+//     reports zero assigned, activity, and available in every month, as
+//     the CLI's fixtures show; income appears only in the month totals.
+//   - Ready to assign in past months once later months have assignments,
+//     and whether a negative assignment in a later month adds back.
+//   - goal_under_funded for a snoozed target, and the goal math above in
+//     general, including weekly targets and rounding of by-date shares.
+//   - Whether the API records a money movement for each assigned-amount
+//     change, and how it groups them.
+//   - Whether payee categorization may change on transfer payees, and
+//     whether leaving "fixed" clears default_category_id.
+//   - The detail text of every error; only the status, id, and name come
+//     from the documentation.
 package fakeynab

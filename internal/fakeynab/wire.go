@@ -38,16 +38,16 @@ type wirePlanSummary struct {
 
 type wirePlanDetail struct {
 	wirePlanSummary
-	Accounts                 []wireAccount         `json:"accounts"`
-	Payees                   []wirePayee           `json:"payees"`
-	PayeeLocations           []struct{}            `json:"payee_locations"`
-	CategoryGroups           []wireCategoryGroup   `json:"category_groups"`
-	Categories               []wireCategory        `json:"categories"`
-	Months                   []wireMonthDetail     `json:"months"`
-	Transactions             []wireTransactionBase `json:"transactions"`
-	Subtransactions          []wireSubtransaction  `json:"subtransactions"`
-	ScheduledTransactions    []wireScheduled       `json:"scheduled_transactions"`
-	ScheduledSubtransactions []wireScheduledSub    `json:"scheduled_subtransactions"`
+	Accounts                 []wireAccount                `json:"accounts"`
+	Payees                   []wirePayee                  `json:"payees"`
+	PayeeLocations           []struct{}                   `json:"payee_locations"`
+	CategoryGroups           []wireCategoryGroup          `json:"category_groups"`
+	Categories               []wireCategoryBase           `json:"categories"`
+	Months                   []wireMonthDetailBase        `json:"months"`
+	Transactions             []wireTransactionSummaryBase `json:"transactions"`
+	Subtransactions          []wireSubtransactionBase     `json:"subtransactions"`
+	ScheduledTransactions    []wireScheduled              `json:"scheduled_transactions"`
+	ScheduledSubtransactions []wireScheduledSub           `json:"scheduled_subtransactions"`
 }
 
 type wireAccount struct {
@@ -97,34 +97,40 @@ type wireCategoryGroupWithCategories struct {
 	Categories []wireCategory `json:"categories"`
 }
 
+// wireCategoryBase is the spec's CategoryBase, which the plan export
+// uses; wireCategory adds the formatted companions.
+type wireCategoryBase struct {
+	ID                      string  `json:"id"`
+	CategoryGroupID         string  `json:"category_group_id"`
+	CategoryGroupName       string  `json:"category_group_name"`
+	Name                    string  `json:"name"`
+	Hidden                  bool    `json:"hidden"`
+	Internal                bool    `json:"internal"`
+	OriginalCategoryGroupID *string `json:"original_category_group_id"`
+	Note                    *string `json:"note"`
+	Budgeted                int64   `json:"budgeted"`
+	Activity                int64   `json:"activity"`
+	Balance                 int64   `json:"balance"`
+	GoalType                *string `json:"goal_type"`
+	GoalNeedsWholeAmount    *bool   `json:"goal_needs_whole_amount"`
+	GoalDay                 *int    `json:"goal_day"`
+	GoalCadence             *int    `json:"goal_cadence"`
+	GoalCadenceFrequency    *int    `json:"goal_cadence_frequency"`
+	GoalCreationMonth       *string `json:"goal_creation_month"`
+	GoalTarget              int64   `json:"goal_target"`
+	GoalTargetMonth         *string `json:"goal_target_month"`
+	GoalTargetDate          *string `json:"goal_target_date"`
+	GoalPercentageComplete  *int    `json:"goal_percentage_complete"`
+	GoalMonthsToBudget      *int    `json:"goal_months_to_budget"`
+	GoalUnderFunded         *int64  `json:"goal_under_funded"`
+	GoalOverallFunded       *int64  `json:"goal_overall_funded"`
+	GoalOverallLeft         *int64  `json:"goal_overall_left"`
+	GoalSnoozedAt           *string `json:"goal_snoozed_at"`
+	Deleted                 bool    `json:"deleted"`
+}
+
 type wireCategory struct {
-	ID                         string   `json:"id"`
-	CategoryGroupID            string   `json:"category_group_id"`
-	CategoryGroupName          string   `json:"category_group_name"`
-	Name                       string   `json:"name"`
-	Hidden                     bool     `json:"hidden"`
-	Internal                   bool     `json:"internal"`
-	OriginalCategoryGroupID    *string  `json:"original_category_group_id"`
-	Note                       *string  `json:"note"`
-	Budgeted                   int64    `json:"budgeted"`
-	Activity                   int64    `json:"activity"`
-	Balance                    int64    `json:"balance"`
-	GoalType                   *string  `json:"goal_type"`
-	GoalNeedsWholeAmount       *bool    `json:"goal_needs_whole_amount"`
-	GoalDay                    *int     `json:"goal_day"`
-	GoalCadence                *int     `json:"goal_cadence"`
-	GoalCadenceFrequency       *int     `json:"goal_cadence_frequency"`
-	GoalCreationMonth          *string  `json:"goal_creation_month"`
-	GoalTarget                 int64    `json:"goal_target"`
-	GoalTargetMonth            *string  `json:"goal_target_month"`
-	GoalTargetDate             *string  `json:"goal_target_date"`
-	GoalPercentageComplete     *int     `json:"goal_percentage_complete"`
-	GoalMonthsToBudget         *int     `json:"goal_months_to_budget"`
-	GoalUnderFunded            *int64   `json:"goal_under_funded"`
-	GoalOverallFunded          *int64   `json:"goal_overall_funded"`
-	GoalOverallLeft            *int64   `json:"goal_overall_left"`
-	GoalSnoozedAt              *string  `json:"goal_snoozed_at"`
-	Deleted                    bool     `json:"deleted"`
+	wireCategoryBase
 	BalanceFormatted           string   `json:"balance_formatted"`
 	BalanceCurrency            float64  `json:"balance_currency"`
 	ActivityFormatted          string   `json:"activity_formatted"`
@@ -151,7 +157,10 @@ type wirePayee struct {
 	DefaultCategoryID *string `json:"default_category_id"`
 }
 
-type wireTransactionBase struct {
+// wireTransactionSummaryBase is the spec's TransactionSummaryBase, which
+// the plan export uses; wireTransactionSummary adds the formatted
+// companions that every other transaction shape carries.
+type wireTransactionSummaryBase struct {
 	ID                      string  `json:"id"`
 	Date                    string  `json:"date"`
 	Amount                  int64   `json:"amount"`
@@ -171,12 +180,16 @@ type wireTransactionBase struct {
 	ImportPayeeNameOriginal *string `json:"import_payee_name_original"`
 	DebtTransactionType     *string `json:"debt_transaction_type"`
 	Deleted                 bool    `json:"deleted"`
-	AmountFormatted         string  `json:"amount_formatted"`
-	AmountCurrency          float64 `json:"amount_currency"`
+}
+
+type wireTransactionSummary struct {
+	wireTransactionSummaryBase
+	AmountFormatted string  `json:"amount_formatted"`
+	AmountCurrency  float64 `json:"amount_currency"`
 }
 
 type wireTransaction struct {
-	wireTransactionBase
+	wireTransactionSummary
 	AccountName     string               `json:"account_name"`
 	PayeeName       *string              `json:"payee_name"`
 	CategoryName    *string              `json:"category_name"`
@@ -184,7 +197,7 @@ type wireTransaction struct {
 }
 
 type wireHybridTransaction struct {
-	wireTransactionBase
+	wireTransactionSummary
 	Type                string  `json:"type"`
 	ParentTransactionID *string `json:"parent_transaction_id"`
 	AccountName         string  `json:"account_name"`
@@ -192,7 +205,7 @@ type wireHybridTransaction struct {
 	CategoryName        *string `json:"category_name"`
 }
 
-type wireSubtransaction struct {
+type wireSubtransactionBase struct {
 	ID                    string  `json:"id"`
 	TransactionID         string  `json:"transaction_id"`
 	Amount                int64   `json:"amount"`
@@ -204,8 +217,12 @@ type wireSubtransaction struct {
 	TransferAccountID     *string `json:"transfer_account_id"`
 	TransferTransactionID *string `json:"transfer_transaction_id"`
 	Deleted               bool    `json:"deleted"`
-	AmountFormatted       string  `json:"amount_formatted"`
-	AmountCurrency        float64 `json:"amount_currency"`
+}
+
+type wireSubtransaction struct {
+	wireSubtransactionBase
+	AmountFormatted string  `json:"amount_formatted"`
+	AmountCurrency  float64 `json:"amount_currency"`
 }
 
 type wireScheduled struct {
@@ -245,15 +262,19 @@ type wireScheduledSub struct {
 	AmountCurrency         float64 `json:"amount_currency"`
 }
 
+type wireMonthSummaryBase struct {
+	Month        string  `json:"month"`
+	Note         *string `json:"note"`
+	Income       int64   `json:"income"`
+	Budgeted     int64   `json:"budgeted"`
+	Activity     int64   `json:"activity"`
+	ToBeBudgeted int64   `json:"to_be_budgeted"`
+	AgeOfMoney   *int    `json:"age_of_money"`
+	Deleted      bool    `json:"deleted"`
+}
+
 type wireMonthSummary struct {
-	Month                 string  `json:"month"`
-	Note                  *string `json:"note"`
-	Income                int64   `json:"income"`
-	Budgeted              int64   `json:"budgeted"`
-	Activity              int64   `json:"activity"`
-	ToBeBudgeted          int64   `json:"to_be_budgeted"`
-	AgeOfMoney            *int    `json:"age_of_money"`
-	Deleted               bool    `json:"deleted"`
+	wireMonthSummaryBase
 	IncomeFormatted       string  `json:"income_formatted"`
 	IncomeCurrency        float64 `json:"income_currency"`
 	BudgetedFormatted     string  `json:"budgeted_formatted"`
@@ -262,6 +283,11 @@ type wireMonthSummary struct {
 	ActivityCurrency      float64 `json:"activity_currency"`
 	ToBeBudgetedFormatted string  `json:"to_be_budgeted_formatted"`
 	ToBeBudgetedCurrency  float64 `json:"to_be_budgeted_currency"`
+}
+
+type wireMonthDetailBase struct {
+	wireMonthSummaryBase
+	Categories []wireCategoryBase `json:"categories"`
 }
 
 type wireMonthDetail struct {
@@ -299,7 +325,7 @@ type view struct {
 }
 
 func newView(p *plan, now time.Time) *view {
-	return &view{l: computeLedger(p), now: now, p: p}
+	return &view{l: computeLedger(p, monthOfTime(now.UTC())), now: now, p: p}
 }
 
 func timestamp(t time.Time) string {
@@ -372,16 +398,13 @@ func (v *view) accounts() []wireAccount {
 	return out
 }
 
-func (v *view) category(c *category, g *group, m month) wireCategory {
+func (v *view) categoryBase(c *category, g *group, m month) wireCategoryBase {
 	x := v.l.cells[m][c.id]
-	w := wireCategory{
+	w := wireCategoryBase{
 		ID: c.id, CategoryGroupID: g.id, CategoryGroupName: g.name, Name: c.name,
 		Hidden: c.hidden, Internal: c.internal, Note: c.note,
 		Budgeted: x.budgeted, Activity: x.activity, Balance: x.available, Deleted: c.deleted,
 	}
-	w.BalanceFormatted, w.BalanceCurrency = v.money(x.available)
-	w.ActivityFormatted, w.ActivityCurrency = v.money(x.activity)
-	w.BudgetedFormatted, w.BudgetedCurrency = v.money(x.budgeted)
 	if t := c.target; t != nil {
 		state := evaluateGoal(t, m, x)
 		w.GoalType = ptr(t.typ)
@@ -398,11 +421,19 @@ func (v *view) category(c *category, g *group, m month) wireCategory {
 		w.GoalOverallFunded = ptr(state.overallFunded)
 		w.GoalOverallLeft = ptr(state.overallLeft)
 		w.GoalSnoozedAt = optionalTimestamp(t.snoozedAt)
-		w.GoalUnderFundedFormatted, w.GoalUnderFundedCurrency = v.optionalMoney(w.GoalUnderFunded)
-		w.GoalOverallFundedFormatted, w.GoalOverallFundedCurrency = v.optionalMoney(w.GoalOverallFunded)
-		w.GoalOverallLeftFormatted, w.GoalOverallLeftCurrency = v.optionalMoney(w.GoalOverallLeft)
 	}
+	return w
+}
+
+func (v *view) category(c *category, g *group, m month) wireCategory {
+	w := wireCategory{wireCategoryBase: v.categoryBase(c, g, m)}
+	w.BalanceFormatted, w.BalanceCurrency = v.money(w.Balance)
+	w.ActivityFormatted, w.ActivityCurrency = v.money(w.Activity)
+	w.BudgetedFormatted, w.BudgetedCurrency = v.money(w.Budgeted)
 	w.GoalTargetFormatted, w.GoalTargetCurrency = v.optionalMoney(&w.GoalTarget)
+	w.GoalUnderFundedFormatted, w.GoalUnderFundedCurrency = v.optionalMoney(w.GoalUnderFunded)
+	w.GoalOverallFundedFormatted, w.GoalOverallFundedCurrency = v.optionalMoney(w.GoalOverallFunded)
+	w.GoalOverallLeftFormatted, w.GoalOverallLeftCurrency = v.optionalMoney(w.GoalOverallLeft)
 	return w
 }
 
@@ -446,11 +477,10 @@ func (v *view) group(g *group) wireCategoryGroup {
 }
 
 func (v *view) payee(py *payee) wirePayee {
-	w := wirePayee{ID: py.id, Name: py.name, TransferAccountID: py.transferAccountID, Deleted: py.deleted, Hidden: py.hidden, Categorization: "history"}
-	if py.transferAccountID != nil {
-		w.Categorization = "none"
+	return wirePayee{
+		ID: py.id, Name: py.name, TransferAccountID: py.transferAccountID, Deleted: py.deleted, Hidden: py.hidden,
+		Categorization: py.categorization, DefaultCategoryID: py.defaultCategoryID,
 	}
-	return w
 }
 
 func (v *view) payeeName(id *string) *string {
@@ -498,25 +528,29 @@ func (v *view) flagName(color *string) *string {
 	return nil
 }
 
-func (v *view) transactionBase(tx *transaction) wireTransactionBase {
-	w := wireTransactionBase{
+func (v *view) transactionSummaryBase(tx *transaction) wireTransactionSummaryBase {
+	return wireTransactionSummaryBase{
 		ID: tx.id, Date: tx.date, Amount: tx.amount, Memo: tx.memo, Cleared: tx.cleared, Approved: tx.approved,
 		FlagColor: tx.flagColor, FlagName: v.flagName(tx.flagColor), AccountID: tx.accountID, PayeeID: tx.payeeID,
 		CategoryID: tx.categoryID, TransferAccountID: tx.transferAccountID, TransferTransactionID: tx.transferTransactionID,
 		ImportID: tx.importID, ImportPayeeName: tx.importPayeeName, ImportPayeeNameOriginal: tx.importPayeeNameOriginal,
 		Deleted: tx.deleted,
 	}
+}
+
+func (v *view) transactionSummary(tx *transaction) wireTransactionSummary {
+	w := wireTransactionSummary{wireTransactionSummaryBase: v.transactionSummaryBase(tx)}
 	w.AmountFormatted, w.AmountCurrency = v.money(tx.amount)
 	return w
 }
 
 func (v *view) transaction(tx *transaction) wireTransaction {
 	w := wireTransaction{
-		wireTransactionBase: v.transactionBase(tx),
-		AccountName:         v.accountName(tx.accountID),
-		PayeeName:           v.payeeName(tx.payeeID),
-		CategoryName:        v.categoryName(tx.categoryID),
-		Subtransactions:     []wireSubtransaction{},
+		wireTransactionSummary: v.transactionSummary(tx),
+		AccountName:            v.accountName(tx.accountID),
+		PayeeName:              v.payeeName(tx.payeeID),
+		CategoryName:           v.categoryName(tx.categoryID),
+		Subtransactions:        []wireSubtransaction{},
 	}
 	if len(tx.subs) > 0 {
 		w.CategoryName = ptr(splitCategoryName)
@@ -527,12 +561,16 @@ func (v *view) transaction(tx *transaction) wireTransaction {
 	return w
 }
 
-func (v *view) subtransaction(tx *transaction, sub *subtransaction) wireSubtransaction {
-	w := wireSubtransaction{
+func (v *view) subtransactionBase(tx *transaction, sub *subtransaction) wireSubtransactionBase {
+	return wireSubtransactionBase{
 		ID: sub.id, TransactionID: tx.id, Amount: sub.amount, Memo: sub.memo, PayeeID: sub.payeeID,
 		PayeeName: v.payeeName(sub.payeeID), CategoryID: sub.categoryID, CategoryName: v.categoryName(sub.categoryID),
 		Deleted: sub.deleted || tx.deleted,
 	}
+}
+
+func (v *view) subtransaction(tx *transaction, sub *subtransaction) wireSubtransaction {
+	w := wireSubtransaction{wireSubtransactionBase: v.subtransactionBase(tx, sub)}
 	w.AmountFormatted, w.AmountCurrency = v.money(sub.amount)
 	return w
 }
@@ -545,7 +583,7 @@ func (v *view) hybrids(list []*transaction, matchTx func(*transaction) bool, mat
 	for _, tx := range list {
 		if matchTx(tx) {
 			out = append(out, wireHybridTransaction{
-				wireTransactionBase: v.transactionBase(tx), Type: "transaction",
+				wireTransactionSummary: v.transactionSummary(tx), Type: "transaction",
 				AccountName: v.accountName(tx.accountID), PayeeName: v.payeeName(tx.payeeID),
 				CategoryName: v.hybridCategoryName(tx),
 			})
@@ -554,7 +592,7 @@ func (v *view) hybrids(list []*transaction, matchTx func(*transaction) bool, mat
 			if sub.deleted || !matchSub(sub) {
 				continue
 			}
-			base := v.transactionBase(tx)
+			base := v.transactionSummary(tx)
 			base.ID, base.Amount, base.Memo = sub.id, sub.amount, sub.memo
 			base.PayeeID, base.CategoryID = sub.payeeID, sub.categoryID
 			base.TransferAccountID, base.TransferTransactionID = nil, nil
@@ -564,7 +602,7 @@ func (v *view) hybrids(list []*transaction, matchTx func(*transaction) bool, mat
 				payeeName = v.payeeName(tx.payeeID)
 			}
 			out = append(out, wireHybridTransaction{
-				wireTransactionBase: base, Type: "subtransaction", ParentTransactionID: ptr(tx.id),
+				wireTransactionSummary: base, Type: "subtransaction", ParentTransactionID: ptr(tx.id),
 				AccountName: v.accountName(tx.accountID), PayeeName: payeeName, CategoryName: v.categoryName(sub.categoryID),
 			})
 		}
@@ -610,9 +648,9 @@ func (v *view) scheduledSub(st *scheduled, sub *scheduledSub) wireScheduledSub {
 	return w
 }
 
-func (v *view) monthSummary(m month) wireMonthSummary {
+func (v *view) monthSummaryBase(m month) wireMonthSummaryBase {
 	t := v.l.months[m]
-	w := wireMonthSummary{
+	w := wireMonthSummaryBase{
 		Month: m.String(), Income: t.income, Budgeted: t.budgeted, Activity: t.activity, ToBeBudgeted: t.readyToAssign,
 	}
 	if note, ok := v.p.monthNotes[m]; ok {
@@ -621,10 +659,15 @@ func (v *view) monthSummary(m month) wireMonthSummary {
 	if age, ok := v.p.monthAge[m]; ok {
 		w.AgeOfMoney = ptr(age)
 	}
-	w.IncomeFormatted, w.IncomeCurrency = v.money(t.income)
-	w.BudgetedFormatted, w.BudgetedCurrency = v.money(t.budgeted)
-	w.ActivityFormatted, w.ActivityCurrency = v.money(t.activity)
-	w.ToBeBudgetedFormatted, w.ToBeBudgetedCurrency = v.money(t.readyToAssign)
+	return w
+}
+
+func (v *view) monthSummary(m month) wireMonthSummary {
+	w := wireMonthSummary{wireMonthSummaryBase: v.monthSummaryBase(m)}
+	w.IncomeFormatted, w.IncomeCurrency = v.money(w.Income)
+	w.BudgetedFormatted, w.BudgetedCurrency = v.money(w.Budgeted)
+	w.ActivityFormatted, w.ActivityCurrency = v.money(w.Activity)
+	w.ToBeBudgetedFormatted, w.ToBeBudgetedCurrency = v.money(w.ToBeBudgeted)
 	return w
 }
 
@@ -634,6 +677,18 @@ func (v *view) monthDetail(m month) wireMonthDetail {
 		for _, c := range g.categories {
 			if !c.deleted {
 				w.Categories = append(w.Categories, v.category(c, g, m))
+			}
+		}
+	}
+	return w
+}
+
+func (v *view) monthDetailBase(m month) wireMonthDetailBase {
+	w := wireMonthDetailBase{wireMonthSummaryBase: v.monthSummaryBase(m), Categories: []wireCategoryBase{}}
+	for _, g := range v.p.groups {
+		for _, c := range g.categories {
+			if !c.deleted {
+				w.Categories = append(w.Categories, v.categoryBase(c, g, m))
 			}
 		}
 	}

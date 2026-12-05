@@ -143,7 +143,11 @@ type target struct {
 	typ           string
 }
 
+// payee categorization is one of the spec's history, fixed, or none;
+// defaultCategoryID is set only for fixed.
 type payee struct {
+	categorization    string
+	defaultCategoryID *string
 	deleted           bool
 	hidden            bool
 	id                string
@@ -434,7 +438,7 @@ func (p *plan) clone() *plan {
 		return g
 	})
 	c.payees = cloneEach(p.payees, func(py payee) payee {
-		py.transferAccountID = clonePtr(py.transferAccountID)
+		py.transferAccountID, py.defaultCategoryID = clonePtr(py.transferAccountID), clonePtr(py.defaultCategoryID)
 		return py
 	})
 	c.transactions = cloneEach(p.transactions, func(tx transaction) transaction {

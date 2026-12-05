@@ -142,16 +142,10 @@ func applyTarget(cat *category, in saveCategory, now time.Time) *apiError {
 		if cat.creditCardAccountID != "" {
 			return badRequest("goal_frequency is not supported for credit card payment categories")
 		}
-		amount := in.GoalTarget.v
-		if !in.GoalTarget.has() {
-			if cat.target == nil {
-				return badRequest("goal_frequency requires goal_target")
-			}
-			amount = cat.target.amount
-		}
-		if amount == 0 {
+		if !in.GoalTarget.has() || in.GoalTarget.v == 0 {
 			return badRequest("goal_frequency requires a positive goal_target")
 		}
+		amount := in.GoalTarget.v
 		if cadence == 2 && date != nil {
 			return badRequest("A weekly target cannot have goal_target_date")
 		}

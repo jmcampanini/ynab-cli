@@ -19,7 +19,9 @@ func monthKey(planID string, m month) string {
 // refreshVersions re-renders every entity and stamps the ones whose
 // rendering changed with the current server knowledge. Derived values
 // count, so a transaction write also marks the account, categories, and
-// months whose amounts it moved, as delta requests expect.
+// months whose amounts it moved, as delta requests expect. Transactions
+// and scheduled transactions are compared on their own fields only, so
+// renaming an account, payee, or category does not mark them.
 func (s *Server) refreshVersions() {
 	stamp := func(key string, value any) {
 		rendered, _ := json.Marshal(value)
@@ -44,10 +46,10 @@ func (s *Server) refreshVersions() {
 			stamp(payeeKey(py.id), v.payee(py))
 		}
 		for _, tx := range p.transactions {
-			stamp(transactionKey(tx.id), v.transaction(tx))
+			stamp(transactionKey(tx.id), ownTransactionFields(v, tx))
 		}
 		for _, st := range p.scheduled {
-			stamp(scheduledKey(st.id), v.scheduled(st))
+			stamp(scheduledKey(st.id), ownScheduledFields(v, st))
 		}
 		for _, m := range p.months() {
 			stamp(monthKey(p.id, m), v.monthSummary(m))
@@ -59,4 +61,23 @@ func (s *Server) refreshVersions() {
 			stamp(movementGroupKey(g.id), v.moneyMovementGroup(g))
 		}
 	}
+}
+
+func ownTransactionFields(v *view, tx *transaction) any {
+	lines := []wireSubtransactionBase{}
+	for _, sub := range tx.subs {
+		line := v.subtransactionBase(tx, sub)
+		line.PayeeName, line.CategoryName = nil, nil
+		lines = append(lines, line)
+	}
+	return []any{v.transactionSummaryBase(tx), lines}
+}
+
+func ownScheduledFields(v *view, st *scheduled) any {
+	w := v.scheduled(st)
+	w.AccountName, w.PayeeName, w.CategoryName = "", nil, nil
+	for i := range w.Subtransactions {
+		w.Subtransactions[i].PayeeName, w.Subtransactions[i].CategoryName = nil, nil
+	}
+	return w
 }
