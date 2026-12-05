@@ -132,6 +132,7 @@ compact JSON in the subtransactions cell.
 
 			records := reviewList(unapproved, ynab.TransactionsNeedingCategory(uncategorized, accounts), selection.NewAccountNames(accounts))
 			summary := reviewSummary(records)
+			noteSummary(cmd, summary)
 			records = limitRecords(&output, records)
 			out := cmd.OutOrStdout()
 			if output.machine() {

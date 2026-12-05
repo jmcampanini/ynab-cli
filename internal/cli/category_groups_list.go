@@ -50,6 +50,11 @@ Two requests: the plans endpoint, then the categories endpoint.
 			}
 
 			records = limitRecords(&output, records)
+			summary := render.CountNoun(len(records), "group", "groups")
+			if hiddenOut > 0 {
+				summary += fmt.Sprintf(", %d hidden not shown", hiddenOut)
+			}
+			noteSummary(cmd, summary)
 			out := cmd.OutOrStdout()
 			if output.machine() {
 				return writeRecords(out, output, records)
@@ -63,10 +68,6 @@ Two requests: the plans endpoint, then the categories endpoint.
 			}
 			if err := render.Table(out, columns, rows); err != nil {
 				return err
-			}
-			summary := render.CountNoun(len(records), "group", "groups")
-			if hiddenOut > 0 {
-				summary += fmt.Sprintf(", %d hidden not shown", hiddenOut)
 			}
 			_, err = fmt.Fprintln(out, summary)
 			return err

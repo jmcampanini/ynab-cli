@@ -222,6 +222,7 @@ func (ms *monthSession) partialFailure(err error, applied []assignment) error {
 // Machine output carries no summary, so when there are no rows to
 // print the summary goes to stderr as a diagnostic.
 func (ms *monthSession) printCategories(cmd *cobra.Command, output outputFlags, records []categoryview.Record, summary string) error {
+	noteSummary(cmd, summary)
 	out := cmd.OutOrStdout()
 	marked := categoryview.WriteRecords(records, ms.dryRun)
 	if (output.jsonl || output.csv) && len(records) == 0 {

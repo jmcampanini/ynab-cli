@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/jmcampanini/ynab-cli/internal/dates"
@@ -309,7 +308,9 @@ func (s *writeSession) summary(past, base string, count int) string {
 
 // printTransactions writes the records in the chosen format; human output
 // is the register table followed by the summary line.
-func (s *writeSession) printTransactions(out io.Writer, output outputFlags, transactions []ynab.Transaction, summary string) error {
+func (s *writeSession) printTransactions(cmd *cobra.Command, output outputFlags, transactions []ynab.Transaction, summary string) error {
+	noteSummary(cmd, summary)
+	out := cmd.OutOrStdout()
 	records := s.records(transactions)
 	switch {
 	case output.jsonl:
@@ -331,7 +332,9 @@ func (s *writeSession) printTransactions(out io.Writer, output outputFlags, tran
 
 // printTransaction writes one record as transactions get does, followed
 // in human output by the summary line.
-func (s *writeSession) printTransaction(out io.Writer, output outputFlags, tx ynab.Transaction, summary string) error {
+func (s *writeSession) printTransaction(cmd *cobra.Command, output outputFlags, tx ynab.Transaction, summary string) error {
+	noteSummary(cmd, summary)
+	out := cmd.OutOrStdout()
 	records := s.records([]ynab.Transaction{tx})
 	if output.jsonl {
 		return render.JSONL(out, records)
@@ -393,7 +396,6 @@ func (s *writeSession) bulk(cmd *cobra.Command, output outputFlags, write bulkWr
 		}
 	}
 
-	out := cmd.OutOrStdout()
 	if s.dryRun {
 		previews := make([]ynab.Transaction, len(current))
 		for i, tx := range current {
@@ -404,7 +406,7 @@ func (s *writeSession) bulk(cmd *cobra.Command, output outputFlags, write bulkWr
 			}
 			previews[i] = s.preview(tx, write.change)
 		}
-		return s.printTransactions(out, output, previews, write.summary(s, len(previews)))
+		return s.printTransactions(cmd, output, previews, write.summary(s, len(previews)))
 	}
 
 	var applied []ynab.Transaction
@@ -432,12 +434,12 @@ func (s *writeSession) bulk(cmd *cobra.Command, output outputFlags, write bulkWr
 			if len(applied) == 0 {
 				return err
 			}
-			return errors.Join(err, s.printTransactions(out, output, applied, write.summary(s, len(applied))))
+			return errors.Join(err, s.printTransactions(cmd, output, applied, write.summary(s, len(applied))))
 		}
 		warnIgnoredSplitFields(cmd, write.change, stored)
 		applied = append(applied, stored...)
 	}
-	return s.printTransactions(out, output, applied, write.summary(s, len(applied)))
+	return s.printTransactions(cmd, output, applied, write.summary(s, len(applied)))
 }
 
 // missingRecords fails when the API's answer to a batch does not carry a

@@ -39,10 +39,12 @@ prints nothing with --jsonl.
 
 			out := cmd.OutOrStdout()
 			if s.dryRun {
+				summary := "dry run, nothing changed: would import from the linked accounts"
+				noteSummary(cmd, summary)
 				if output.jsonl {
 					return nil
 				}
-				_, err := fmt.Fprintln(out, "dry run, nothing changed: would import from the linked accounts")
+				_, err := fmt.Fprintln(out, summary)
 				return err
 			}
 			ids, err := s.client.ImportTransactions(cmd.Context(), s.plan.ID)
@@ -52,10 +54,12 @@ prints nothing with --jsonl.
 			if ids == nil {
 				ids = []string{}
 			}
+			summary := "imported " + render.TransactionCount(len(ids))
+			noteSummary(cmd, summary)
 			if output.jsonl {
 				return render.JSONL(out, []importRecord{{Count: len(ids), TransactionIDs: ids}})
 			}
-			_, err = fmt.Fprintf(out, "imported %s\n", render.TransactionCount(len(ids)))
+			_, err = fmt.Fprintln(out, summary)
 			return err
 		}),
 	}

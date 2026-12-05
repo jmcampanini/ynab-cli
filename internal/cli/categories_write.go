@@ -175,6 +175,7 @@ func previewCategory(category ynab.Category, save ynab.SaveCategory, group ynab.
 // printCategory writes one category as 'categories get' does, followed
 // in human output by the summary line.
 func (s *writeSession) printCategory(cmd *cobra.Command, output outputFlags, category ynab.Category, group ynab.CategoryGroup, summary string) error {
+	noteSummary(cmd, summary)
 	apiMonth, err := dates.Month("current", s.app.deps.now())
 	if err != nil {
 		return err

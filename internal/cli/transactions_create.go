@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 
 	"github.com/jmcampanini/ynab-cli/internal/input"
@@ -106,13 +107,12 @@ the create. A dry run makes every read and skips the create.
 				return err
 			}
 
-			out := cmd.OutOrStdout()
 			if s.dryRun {
 				summary := s.summary("created", "create", 1)
 				if change.PayeeName != nil {
 					summary += fmt.Sprintf(" and the payee %q", *change.PayeeName)
 				}
-				return s.printTransaction(out, output, s.preview(ynab.Transaction{}, change), summary)
+				return s.printTransaction(cmd, output, s.preview(ynab.Transaction{}, change), summary)
 			}
 			stored, err := s.client.CreateTransaction(cmd.Context(), s.plan.ID, change)
 			if err != nil {
@@ -128,7 +128,7 @@ the create. A dry run makes every read and skips the create.
 			if stored.PayeeID != nil && !s.knownPayee(*stored.PayeeID) {
 				summary += fmt.Sprintf(" and the payee %q", render.Text(stored.PayeeName))
 			}
-			return s.printTransaction(out, output, stored, summary)
+			return s.printTransaction(cmd, output, stored, summary)
 		}),
 	}
 	output.bind(command, false)
@@ -182,4 +182,19 @@ func (s *writeSession) knownPayee(id string) bool {
 		}
 	}
 	return false
+}
+
+var transactionsCreateTool = mcpTool{
+	description: `Record one transaction in an account and return it as stored. amount is in currency units with outflows negative, so a 12.50 purchase is -12.5. payee takes an existing payee's ID or name; a name that matches no payee creates one. To move money between accounts, use transfer_to instead of payee; category is then refused when both accounts are plan accounts. For a split, give splits instead of category; their amounts must sum to amount, and the API cannot change a split's lines later. A new transaction is uncleared and unapproved unless cleared or approved say otherwise. The API rejects future dates.`,
+	effect:      mcpCreates,
+	record:      reflect.TypeFor[writeRecord](),
+	args: map[string]mcpArg{
+		"amount":    {value: amountValue{}, description: "Amount in currency units, outflows negative"},
+		"category":  {description: `Category ID, exact name, or "Group: Name"; credit card payment categories are refused, since a card payment is a transfer. Cannot be combined with splits`},
+		"memo":      {description: "Memo text"},
+		"approved":  {value: boolValue{}, description: "Whether the transaction is approved; false, awaiting approval, by default"},
+		"flag":      {description: "Flag color"},
+		"import-id": {description: "Import ID, at most 36 characters; the API refuses one already on a transaction"},
+		"split":     {name: "splits", value: splitLinesValue{}, description: "The lines of a split transaction, which must sum to amount. Cannot be combined with category"},
+	},
 }

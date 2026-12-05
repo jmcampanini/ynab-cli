@@ -178,6 +178,7 @@ Future-refill warnings include categories omitted by --underfunded.
 			a.warnFutureRefill(cmd, categories, plan.CurrencyFormat)
 			report := newFundingReport(categories, underfundedOnly)
 			summary := report.summary(dates.ShortMonth(apiMonth), plan.CurrencyFormat)
+			noteSummary(cmd, summary)
 			report.records = limitRecords(&output, report.records)
 			out := cmd.OutOrStdout()
 			if output.machine() {

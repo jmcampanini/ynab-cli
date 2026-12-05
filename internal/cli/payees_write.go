@@ -34,6 +34,7 @@ func checkPayeeName(name string, payees []ynab.Payee, exceptID string) error {
 // followed in human output by the summary line. The payees written here
 // are never transfer payees, so no account names are needed.
 func (s *writeSession) printPayee(cmd *cobra.Command, output outputFlags, payee ynab.Payee, summary string) error {
+	noteSummary(cmd, summary)
 	record := payeeWriteRecord{payeeRecord: newPayeeRecord(payee, nil), DryRun: s.dryRun}
 	out := cmd.OutOrStdout()
 	if output.jsonl {

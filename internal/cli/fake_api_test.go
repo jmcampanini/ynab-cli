@@ -138,14 +138,15 @@ func (s *fakeSession) one(t *testing.T, args ...string) fakeRecord {
 }
 
 // leafCommands lists every runnable leaf a person can call, leaving out
-// the raw api passthrough, completion, help, and help topics.
+// the raw api passthrough, completion, help, help topics, and the MCP
+// server, which TestEveryToolMatchesItsCommand runs against the fake.
 func leafCommands(root *cobra.Command) []string {
 	var leaves []string
 	var walk func(*cobra.Command)
 	walk = func(command *cobra.Command) {
 		for _, child := range command.Commands() {
 			name := child.Name()
-			if (command == root && slices.Contains([]string{"api", "completion", "help"}, name)) || isHelpTopic(child) {
+			if (command == root && slices.Contains([]string{"api", "completion", "help", "mcp"}, name)) || isHelpTopic(child) {
 				continue
 			}
 			if child.HasSubCommands() {

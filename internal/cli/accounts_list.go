@@ -52,16 +52,17 @@ color is on. Two requests: the plans endpoint, then the accounts endpoint.
 			}
 
 			records = limitRecords(&output, records)
+			summary := render.CountNoun(len(records), "account", "accounts")
+			if hidden > 0 {
+				summary += fmt.Sprintf(", %d closed hidden", hidden)
+			}
+			noteSummary(cmd, summary)
 			out := cmd.OutOrStdout()
 			if output.machine() {
 				return writeRecords(out, output, records)
 			}
 			if err := render.Table(out, accountColumns, accountRows(records, plan.CurrencyFormat, a.palette(cmd))); err != nil {
 				return err
-			}
-			summary := render.CountNoun(len(records), "account", "accounts")
-			if hidden > 0 {
-				summary += fmt.Sprintf(", %d closed hidden", hidden)
 			}
 			_, err = fmt.Fprintln(out, summary)
 			return err

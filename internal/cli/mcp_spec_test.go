@@ -1,0 +1,200 @@
+package cli
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/google/jsonschema-go/jsonschema"
+)
+
+// compiledTool compiles the exposed tool for a command path.
+func compiledTool(t *testing.T, path string) mcpSpec {
+	t.Helper()
+	cmd, _, err := newRoot(defaultDependencies()).Find(strings.Fields(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, err := newMCPSpec(cmd, mcpRegistry[path].(mcpExposed).tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return spec
+}
+
+// inputJSON is the tool's input schema as a client receives it.
+func inputJSON(t *testing.T, spec mcpSpec) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(spec.tool.InputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	return schema
+}
+
+// TestInputSchemasCarryTheCommandsRules checks the input schemas against
+// the commands' grammar: operands become named properties, required
+// flags become required properties, fixed-set flags become enums,
+// amounts become numbers, command defaults become defaults, mutually
+// exclusive flags say so, and nothing outside the schema is accepted.
+func TestInputSchemasCarryTheCommandsRules(t *testing.T) {
+	type property struct {
+		types       string
+		enum        []any
+		defaultTo   any
+		description string
+	}
+	tests := []struct {
+		path       string
+		required   []string
+		properties map[string]property
+		absent     []string
+	}{
+		{
+			path:     "transactions create",
+			required: []string{"account", "date", "amount"},
+			properties: map[string]property{
+				"amount":      {types: "number"},
+				"cleared":     {types: "string", enum: []any{"uncleared", "cleared", "reconciled"}},
+				"flag":        {types: "string", enum: []any{"red", "orange", "yellow", "green", "blue", "purple", "none"}},
+				"approved":    {types: "boolean"},
+				"payee":       {types: "string", description: "Cannot be combined with transfer_to."},
+				"transfer_to": {types: "string", description: "Cannot be combined with payee."},
+				"splits":      {types: "array"},
+				"dry_run":     {types: "boolean"},
+			},
+			absent: []string{"split", "limit", "offset", "jsonl"},
+		},
+		{
+			path: "transactions list",
+			properties: map[string]property{
+				"limit":      {types: "integer", defaultTo: 40.0, description: "Cannot be combined with all."},
+				"offset":     {types: "integer", defaultTo: 0.0},
+				"all":        {types: "boolean", description: "Cannot be combined with limit."},
+				"min_amount": {types: "number"},
+				"max_amount": {types: "number"},
+				"month":      {types: "string"},
+			},
+			absent: []string{"min", "max", "dry_run", "json"},
+		},
+		{
+			path:     "categories get",
+			required: []string{"category"},
+			properties: map[string]property{
+				"category": {types: "string"},
+				"month":    {types: "string", defaultTo: "current"},
+			},
+		},
+		{
+			path: "transactions approve",
+			properties: map[string]property{
+				"ids":            {types: "array"},
+				"all_unapproved": {types: "boolean"},
+			},
+		},
+		{
+			path: "reports spending",
+			properties: map[string]property{
+				"by":    {types: "string", enum: []any{"category", "payee"}, defaultTo: "category"},
+				"month": {types: "string", defaultTo: "current", description: "Cannot be combined with since or until."},
+			},
+		},
+		{
+			path:     "categories update",
+			required: []string{"category"},
+			properties: map[string]property{
+				"target_amount":      {types: "number", description: "Cannot be combined with no_target."},
+				"target_frequency":   {types: "string", enum: []any{"monthly", "weekly", "yearly"}},
+				"needs_whole_amount": {types: "boolean"},
+			},
+			absent: []string{"target"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.path, func(t *testing.T) {
+			schema := inputJSON(t, compiledTool(t, test.path))
+			if schema["type"] != "object" || schema["additionalProperties"] != false {
+				t.Errorf("schema type %v, additionalProperties %v; want an object that allows nothing else", schema["type"], schema["additionalProperties"])
+			}
+			var required []string
+			listed, _ := schema["required"].([]any)
+			for _, name := range listed {
+				required = append(required, name.(string))
+			}
+			slices.Sort(required)
+			want := slices.Sorted(slices.Values(test.required))
+			if !slices.Equal(required, want) {
+				t.Errorf("required = %v, want %v", required, want)
+			}
+			properties := schema["properties"].(map[string]any)
+			for name, want := range test.properties {
+				got, ok := properties[name].(map[string]any)
+				if !ok {
+					t.Errorf("no %s property", name)
+					continue
+				}
+				if got["type"] != want.types {
+					t.Errorf("%s type = %v, want %s", name, got["type"], want.types)
+				}
+				if want.enum != nil && !slices.Equal(got["enum"].([]any), want.enum) {
+					t.Errorf("%s enum = %v, want %v", name, got["enum"], want.enum)
+				}
+				if got["default"] != want.defaultTo {
+					t.Errorf("%s default = %v, want %v", name, got["default"], want.defaultTo)
+				}
+				if !strings.Contains(got["description"].(string), want.description) {
+					t.Errorf("%s description %q lacks %q", name, got["description"], want.description)
+				}
+			}
+			for _, name := range test.absent {
+				if _, ok := properties[name]; ok {
+					t.Errorf("%s should not be a property", name)
+				}
+			}
+		})
+	}
+}
+
+// TestInputSchemasRefuseMalformedArguments checks that the schema a
+// call is validated against rejects what the command could not take.
+func TestInputSchemasRefuseMalformedArguments(t *testing.T) {
+	for path, args := range map[string]string{
+		"transactions create":  `{"account":"Checking","date":"today","amount":"-12.34"}`,
+		"transactions list":    `{"limit":-1}`,
+		"categories get":       `{}`,
+		"reports spending":     `{"by":"merchant"}`,
+		"transactions approve": `{"ids":[]}`,
+		"plans status":         `{"plan":"Household"}`,
+	} {
+		spec := compiledTool(t, path)
+		if _, err := spec.commandLine(json.RawMessage(args), nil); err == nil {
+			t.Errorf("%s accepted %s", path, args)
+		}
+	}
+}
+
+// TestOutputSchemasDescribeTheRecords checks the declared result shape
+// against what the commands print: amounts are numbers, absent optional
+// fields are optional, and collections say whether more matched.
+func TestOutputSchemasDescribeTheRecords(t *testing.T) {
+	list := compiledTool(t, "transactions list").tool.OutputSchema.(*jsonschema.Schema)
+	if !slices.Contains(list.Required, "hasMore") || !slices.Contains(list.Required, "records") {
+		t.Errorf("transactions_list result requires %v, want hasMore and records", list.Required)
+	}
+	record := list.Properties["records"].Items
+	if record.Properties["amount"].Type != "number" {
+		t.Errorf("amount is %q, want number", record.Properties["amount"].Type)
+	}
+	if slices.Contains(record.Required, "memo") || !slices.Contains(record.Required, "date") {
+		t.Errorf("record requires %v; memo is optional and date is not", record.Required)
+	}
+	status := compiledTool(t, "plans status").tool.OutputSchema.(*jsonschema.Schema)
+	if _, ok := status.Properties["hasMore"]; ok {
+		t.Errorf("plans_status is not a collection, but its result has hasMore")
+	}
+}

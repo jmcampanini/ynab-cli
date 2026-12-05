@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/jmcampanini/ynab-cli/internal/dates"
@@ -227,6 +228,7 @@ compact JSON in the subtransactions cell, with one row per transaction.
 			}
 
 			summary := transactionSummary(len(records), total, filters.byName(), plan.CurrencyFormat)
+			noteSummary(cmd, summary)
 			records = limitRecords(&output, records)
 			out := cmd.OutOrStdout()
 			if output.machine() {
@@ -285,4 +287,19 @@ func transactionSummary(count int, total ynab.Amount, matchingLines bool, curren
 		return fmt.Sprintf("%s, matching lines total %s", render.TransactionCount(count), total.Format(currency))
 	}
 	return fmt.Sprintf("%s, total %s", render.TransactionCount(count), total.Format(currency))
+}
+
+var transactionsListTool = mcpTool{
+	description: `Search the plan's register and return the matching transactions, oldest first. Filters combine with AND: account, category, payee, a date range (since and until, or month), unapproved, uncategorized, cleared, flag, memo text, and signed amount bounds. Without since or month the API looks back one year. A split is one record with its lines in subtransactions, and category and payee filters match a split by any of its lines. The summary gives the count and net total of every match, even when records stop at limit; under a category or payee filter it totals only the matching lines. For totals by category or payee over a period, reports_spending is cheaper.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[transactionRecord](),
+	args: map[string]mcpArg{
+		"account":       {description: "Only this account: an account ID or exact name, matched ignoring case"},
+		"category":      {description: `Only transactions in this category, or splits with a line in it: a category ID, exact name, or "Group: Name"`},
+		"payee":         {description: "Only transactions with this payee, or splits with a line for it: a payee ID or exact name"},
+		"month":         {description: "Only this month: current, YYYY-MM, or YYYY-MM-01"},
+		"uncategorized": {description: "Only transactions that need a category; tracking-account transactions and transfers between plan accounts never do"},
+		"min":           {name: "min_amount", value: amountValue{}, description: "Smallest signed amount to keep; outflows are negative, so 0 keeps only inflows and -100 drops outflows larger than 100"},
+		"max":           {name: "max_amount", value: amountValue{}, description: "Largest signed amount to keep; outflows are negative, so -100 keeps outflows of 100 or more"},
+	},
 }

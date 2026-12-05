@@ -1,0 +1,126 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jmcampanini/ynab-cli/internal/config"
+	"github.com/jmcampanini/ynab-cli/internal/selection"
+	"github.com/spf13/cobra"
+)
+
+func newMCP(a *app) *cobra.Command {
+	var listen string
+	command := &cobra.Command{
+		Use: "mcp", Short: "Serve the plan to agents as MCP tools over HTTP",
+		Long: `Serve the configured plan to AI agents as Model Context Protocol (MCP)
+tools. Each tool runs the command it is named for, in process, and
+returns that command's records, so transactions_list behaves as 'ynab
+transactions list' does. The tools:
+
+` + mcpToolList() + `
+
+The server speaks Streamable HTTP at the path /mcp on --listen, which
+defaults to the loopback address below. It is stateless: each POST
+carries one request, there are no sessions, and GET answers 405. It
+serves MCP 2026-07-28 and, through the initialize handshake, the earlier
+revisions back to 2024-11-05. There is no authentication: anyone who can
+reach the address can read and change the plan, so keep it on loopback.
+A request whose Origin header names a host other than localhost or a
+loopback address is refused with 403, so a web page cannot reach the
+server through DNS rebinding.
+
+At start the server loads the configuration and resolves the plan with
+one request to the plans endpoint; a missing token or plan, or a plan
+that matches nothing, fails with exit status 1 before it listens. Every
+tool then works on that plan and takes no plan argument. Writes are
+always on: allow_writes, YNAB_ALLOW_WRITES, and --allow-writes are
+ignored. Every write tool takes dry_run to preview, and every tool
+carries MCP annotations (readOnlyHint, destructiveHint, idempotentHint,
+openWorldHint) so a client can disable or confirm the writes.
+
+A tool returns its records with the command's summary line and any
+warnings it wrote to stderr; a collection tool returns at most ` + fmt.Sprint(config.DefaultMCPRecordLimit) + `
+records unless the call sets limit or all. A failed call returns an
+error result naming its category. The server instructions describe
+these conventions, and the resource ynab://help/output-formats serves
+'ynab help output-formats'.
+
+Once listening, the server writes "serving plan NAME on URL" to stderr,
+then one line per tool call: the tool, ok or the error category, and
+the duration. It runs until interrupted, then exits 0.
+
+` + configHelp + "\n\n" + planHelp,
+		Example: `  ynab mcp
+  ynab mcp --listen 127.0.0.1:9000 --plan Household`,
+		Args: cobra.NoArgs,
+		RunE: run(func(cmd *cobra.Command, _ []string) error {
+			if listen == "" {
+				return errors.New("--listen needs an address such as 127.0.0.1:8765")
+			}
+			loaded, client, err := a.connect(cmd)
+			if err != nil {
+				return err
+			}
+			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			if err != nil {
+				return err
+			}
+			path, err := configPath(cmd)
+			if err != nil {
+				return err
+			}
+			server, err := newMCPServer(a.deps, plan, path, cmd.ErrOrStderr())
+			if err != nil {
+				return err
+			}
+			listener, err := net.Listen("tcp", listen)
+			if err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "serving plan %q on http://%s%s\n", plan.Name, listener.Addr(), mcpEndpoint)
+			return serve(cmd.Context(), &http.Server{Handler: mcpHandler(server), ReadHeaderTimeout: 10 * time.Second}, listener)
+		}),
+	}
+	command.Flags().StringVar(&listen, "listen", "", "Address to listen on, host:port")
+	useCommandDefault(command.Flags().Lookup("listen"))
+	return command
+}
+
+// serve runs the HTTP server until the context ends, then shuts it down,
+// letting calls in flight finish for a few seconds before closing every
+// connection.
+func serve(ctx context.Context, server *http.Server, listener net.Listener) error {
+	failed := make(chan error, 1)
+	go func() { failed <- server.Serve(listener) }()
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdown); !errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return server.Close()
+	}
+}
+
+// mcpToolList is the help's list of tools and the commands they run,
+// drawn from the registry so it cannot drift from what the server serves.
+func mcpToolList() string {
+	var lines []string
+	for _, path := range slices.Sorted(maps.Keys(mcpRegistry)) {
+		if _, ok := mcpRegistry[path].(mcpExposed); ok {
+			lines = append(lines, fmt.Sprintf("  %-22s ynab %s", mcpToolName(path), path))
+		}
+	}
+	return strings.Join(lines, "\n")
+}

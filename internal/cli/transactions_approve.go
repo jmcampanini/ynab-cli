@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
@@ -84,4 +85,15 @@ func (s *writeSession) listUnapproved(cmd *cobra.Command, account string) ([]yna
 		transactions = []ynab.Transaction{}
 	}
 	return transactions, nil
+}
+
+var transactionsApproveTool = mcpTool{
+	description: `Mark transactions approved and return them as stored. Name them in ids, or set all_unapproved to approve everything awaiting approval since the plan's first month, optionally within one account; give ids or all_unapproved, not both. Approving an approved transaction changes nothing. Run with dry_run first to see exactly which transactions would be approved.`,
+	effect:      mcpSets,
+	record:      reflect.TypeFor[writeRecord](),
+	operand:     &mcpOperand{name: "ids", many: true, description: "IDs of the transactions to approve. Cannot be combined with all_unapproved"},
+	args: map[string]mcpArg{
+		"all-unapproved": {description: "Approve every transaction awaiting approval. Cannot be combined with ids"},
+		"account":        {description: "With all_unapproved, approve only this account's transactions: an account ID or exact name"},
+	},
 }

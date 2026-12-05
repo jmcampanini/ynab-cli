@@ -51,7 +51,7 @@ check or repair totals.
 				return err
 			}
 			if s.dryRun {
-				return s.printTransaction(cmd.OutOrStdout(), output, tx, s.summary("deleted", "delete", 1))
+				return s.printTransaction(cmd, output, tx, s.summary("deleted", "delete", 1))
 			}
 			deleted, err := s.client.DeleteTransaction(cmd.Context(), s.plan.ID, args[0])
 			if err != nil {
@@ -62,7 +62,7 @@ check or repair totals.
 			if repairErr != nil {
 				repairErr = fmt.Errorf("transaction %s was deleted, but category recalculation stopped; later categories were not processed: %w", tx.ID, repairErr)
 			}
-			printErr := s.printTransaction(cmd.OutOrStdout(), output, deleted, s.summary("deleted", "delete", 1))
+			printErr := s.printTransaction(cmd, output, deleted, s.summary("deleted", "delete", 1))
 			return errors.Join(repairErr, printErr)
 		}),
 	}

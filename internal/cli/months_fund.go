@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/categoryview"
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -148,4 +149,17 @@ func (ms *monthSession) fundingCategories(queries []string) ([]monthCategory, er
 		}
 	}
 	return targets, nil
+}
+
+var monthsFundTool = mcpTool{
+	description: `Assign each category what its target still needs this month, its underfunded amount, and return the changed rows as stored with the total in the summary. Name the categories, or set all_underfunded for every visible category whose target needs money; give one or the other. A named category without a target fails, and one whose target needs nothing is skipped. The money comes from ready to assign, or from the category named in from, and the call is refused when the source has less available than the total unless force is set. Writes go one category at a time and are not atomic: if one fails, the error lists what was applied. Read notices for [future-refill-funding] warnings.`,
+	effect:      mcpAdjusts,
+	record:      reflect.TypeFor[categoryview.WriteRecord](),
+	operand:     &mcpOperand{name: "categories", many: true, description: `Categories to fund, each an ID, exact name, or "Group: Name". Cannot be combined with all_underfunded`},
+	args: map[string]mcpArg{
+		"month":           {description: "Month to fund: current, YYYY-MM, or YYYY-MM-01"},
+		"all-underfunded": {description: "Fund every visible category whose target needs money this month. Cannot be combined with categories"},
+		"from":            {description: `Take the total from this category, by ID, exact name, or "Group: Name", instead of ready to assign; ready-to-assign names ready to assign explicitly`},
+		"force":           {description: "Fund even when the source has less available than the total, leaving it negative"},
+	},
 }

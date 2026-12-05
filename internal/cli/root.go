@@ -89,6 +89,7 @@ Common tasks:
   Fund every target:      ynab months fund --all-underfunded --allow-writes
   List what needs money:  ynab reports funding --underfunded
   Call the API directly:  ynab api get /user
+  Serve tools to agents:  ynab mcp
   Check configuration:    ynab config --provenance
 
 Command groups:
@@ -133,7 +134,7 @@ Command groups:
 		// Registration depends only on this package's static configuration type.
 		panic(err)
 	}
-	root.AddCommand(newConfig(), newPlans(a), newAccounts(a), newCategories(a), newCategoryGroups(a), newMonths(a), newTransactions(a), newPayees(a), newScheduled(a), newMoneyMovements(a), newReports(a), newAPI(a), exitCodesTopic(), outputFormatsTopic())
+	root.AddCommand(newConfig(), newPlans(a), newAccounts(a), newCategories(a), newCategoryGroups(a), newMonths(a), newTransactions(a), newPayees(a), newScheduled(a), newMoneyMovements(a), newReports(a), newAPI(a), newMCP(a), exitCodesTopic(), outputFormatsTopic())
 	help := newHelp()
 	root.SetHelpCommand(help)
 	root.AddCommand(help, newCompletion())

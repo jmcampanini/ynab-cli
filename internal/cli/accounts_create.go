@@ -76,6 +76,8 @@ delete an account, so a mistaken create must be fixed in the YNAB app.
 			}
 
 			record := accountWriteRecord{accountRecord: newAccountRecord(account), DryRun: s.dryRun}
+			summary := render.WriteSummary(s.dryRun, "created", "create", rest)
+			noteSummary(cmd, summary)
 			out := cmd.OutOrStdout()
 			if output.jsonl {
 				return render.JSONL(out, []accountWriteRecord{record})
@@ -83,7 +85,7 @@ delete an account, so a mistaken create must be fixed in the YNAB app.
 			if err := render.Fields(out, accountFields(record.accountRecord, s.plan.CurrencyFormat)); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(out, "\n%s\n", render.WriteSummary(s.dryRun, "created", "create", rest))
+			_, err = fmt.Fprintf(out, "\n%s\n", summary)
 			return err
 		}),
 	}

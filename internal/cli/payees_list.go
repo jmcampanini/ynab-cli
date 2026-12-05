@@ -63,6 +63,11 @@ consulted.
 			}
 
 			records = limitRecords(&output, records)
+			summary := render.CountNoun(len(records), "payee", "payees")
+			if unused {
+				summary = render.CountNoun(len(records), "unused payee", "unused payees")
+			}
+			noteSummary(cmd, summary)
 			out := cmd.OutOrStdout()
 			if output.machine() {
 				return writeRecords(out, output, records)
@@ -73,10 +78,6 @@ consulted.
 			}
 			if err := render.Table(out, []render.Column{{Name: "NAME"}, {Name: "TRANSFER ACCOUNT"}}, rows); err != nil {
 				return err
-			}
-			summary := render.CountNoun(len(records), "payee", "payees")
-			if unused {
-				summary = render.CountNoun(len(records), "unused payee", "unused payees")
 			}
 			_, err = fmt.Fprintln(out, summary)
 			return err
