@@ -162,3 +162,22 @@ func TestWriteFieldsContinuesMultilineValuesUnderTheValueColumn(t *testing.T) {
 		t.Errorf("Fields() = %q, want %q", out.String(), want)
 	}
 }
+
+// TestCSVNestedCellsKeepAmpersands checks that a nested cell writes &, <,
+// and > as they are, as the JSON formats do, rather than as &.
+func TestCSVNestedCellsKeepAmpersands(t *testing.T) {
+	type line struct {
+		Category string `json:"category"`
+	}
+	type record struct {
+		Lines []line `json:"lines"`
+	}
+	var out strings.Builder
+	if err := CSV(&out, []record{{Lines: []line{{Category: "Gas & Transit <car>"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	want := "lines\n\"[{\"\"category\"\":\"\"Gas & Transit <car>\"\"}]\"\n"
+	if out.String() != want {
+		t.Errorf("CSV() =\n%s\nwant\n%s", out.String(), want)
+	}
+}
