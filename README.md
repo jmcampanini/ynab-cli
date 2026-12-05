@@ -2,6 +2,8 @@
 
 ynab reads and writes a YNAB plan from the terminal and exports JSON, JSON lines, and CSV for scripts and agents. Writes are disabled until the configuration enables them, and every write has a dry run. ynab needs network access to api.ynab.com and never prompts.
 
+`ynab mcp` serves the same commands to AI agents as Model Context Protocol tools over HTTP on a loopback address; `ynab mcp --help` lists the tools and how the server behaves.
+
 
 ## Install
 
