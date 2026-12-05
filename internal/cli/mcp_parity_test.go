@@ -473,7 +473,7 @@ func TestShutdownLetsCallsFinishAndNamesTheOnesItCuts(t *testing.T) {
 				t.Fatal(err)
 			}
 			started := make(chan struct{})
-			server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := &http.Server{Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 				close(started)
 				select {
 				case <-time.After(test.work):
