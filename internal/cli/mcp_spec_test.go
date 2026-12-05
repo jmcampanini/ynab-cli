@@ -220,3 +220,34 @@ func TestOutputSchemasDescribeTheRecords(t *testing.T) {
 		t.Errorf("plans_status is not a collection, but its result has hasMore")
 	}
 }
+
+// TestBriefFieldsAreOptionalAndSaySo checks a listing tool's schemas for
+// brief records: full is an argument that names the fields brief leaves
+// out, and each of those fields stays in the output schema, not required,
+// with a description saying only full returns it.
+func TestBriefFieldsAreOptionalAndSaySo(t *testing.T) {
+	spec := compiledTool(t, "transactions list")
+	full := inputJSON(t, spec)["properties"].(map[string]any)["full"].(map[string]any)
+	if full["type"] != "boolean" || !strings.HasSuffix(full["description"].(string), "subtransactions.transfer_account_id, subtransactions.transfer_transaction_id.") {
+		t.Errorf("full = %v, want a boolean naming the brief fields", full)
+	}
+	record := spec.tool.OutputSchema.(*jsonschema.Schema).Properties["records"].Items
+	line := record.Properties["subtransactions"].Items
+	for _, field := range []struct {
+		schema *jsonschema.Schema
+		name   string
+	}{{record, "payee_id"}, {record, "import_payee_name_original"}, {line, "category_id"}} {
+		property, ok := field.schema.Properties[field.name]
+		if !ok {
+			t.Errorf("%s is missing from the output schema", field.name)
+			continue
+		}
+		if slices.Contains(field.schema.Required, field.name) || !strings.HasSuffix(property.Description, ". Returned only with full.") {
+			t.Errorf("%s is required %t and described %q; want optional and saying only full returns it",
+				field.name, slices.Contains(field.schema.Required, field.name), property.Description)
+		}
+	}
+	if _, ok := inputJSON(t, compiledTool(t, "transactions get"))["properties"].(map[string]any)["full"]; ok {
+		t.Errorf("transactions_get returns whole records, so it takes no full")
+	}
+}

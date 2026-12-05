@@ -168,6 +168,7 @@ Conventions:
 - Amounts are decimal currency units; outflows are negative.
 - Accounts, categories, and payees are named by ID or exact name, ignoring case; a category may also be "Group: Name". A name that matches nothing fails and lists the closest names, except a payee name given to a write that records a transaction, which creates the payee.
 - Dates are YYYY-MM-DD, today, or yesterday. Months are YYYY-MM, YYYY-MM-01, or current, the calendar month in UTC.
+- Listing tools return brief records, leaving out IDs beside names a record already gives, a transaction's import details, and a category target's schedule and progress details; each tool's full argument lists the fields, and setting it returns each record whole.
 - Writes apply at once and cannot be undone. dry_run returns the records a write would leave, marked dry_run, and changes nothing.
 
 Results: summary, details (the summary's numbers), matched and returned counts, hasMore, nextOffset, notices, and records, as each outputSchema describes. Read every notice. When hasMore is true, call again with offset set to nextOffset. The text content is the same object as JSON, kept under %d bytes; when it leaves records or entries out, a notice says how to reach them.

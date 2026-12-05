@@ -158,10 +158,10 @@ func mcpRecordDocs(section string) (map[string]string, error) {
 	return docs, nil
 }
 
-// dropProperty removes the property at path from an object schema, or
-// from the items of an array property along the way, and reports whether
-// it was there.
-func dropProperty(schema *jsonschema.Schema, path []string) bool {
+// briefProperty marks the property at path, in an object schema or the
+// items of an array property along the way, as one the record carries only
+// with full, and reports whether it was there.
+func briefProperty(schema *jsonschema.Schema, path []string) bool {
 	if schema.Items != nil {
 		schema = schema.Items
 	}
@@ -170,10 +170,9 @@ func dropProperty(schema *jsonschema.Schema, path []string) bool {
 		return false
 	}
 	if len(path) > 1 {
-		return dropProperty(property, path[1:])
+		return briefProperty(property, path[1:])
 	}
-	delete(schema.Properties, path[0])
 	schema.Required = slices.DeleteFunc(schema.Required, func(name string) bool { return name == path[0] })
-	schema.PropertyOrder = slices.DeleteFunc(schema.PropertyOrder, func(name string) bool { return name == path[0] })
+	property.Description = strings.TrimSuffix(property.Description, ".") + ". Returned only with " + fullArg + "."
 	return true
 }

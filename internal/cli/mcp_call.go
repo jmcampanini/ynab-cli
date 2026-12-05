@@ -70,6 +70,8 @@ type mcpCall struct {
 	offset int
 	limit  int
 	dryRun bool
+	// full returns records whole instead of brief.
+	full bool
 }
 
 // commandLine validates the arguments and turns them into the command's
@@ -121,6 +123,8 @@ func (s mcpSpec) commandLine(raw json.RawMessage, server []string) (mcpCall, err
 			operands = append(operands, values...)
 		case param.name == offsetArg:
 			call.offset, _ = strconv.Atoi(values[0])
+		case param.name == fullArg:
+			call.full = true
 		case param.flag == "limit":
 			call.limit, _ = strconv.Atoi(values[0])
 		default:
@@ -198,8 +202,10 @@ func (s mcpSpec) result(call mcpCall, run *mcpRun) *mcp.CallToolResult {
 	}
 
 	records = records[min(call.offset, len(records)):]
-	if records, parseErr = s.briefRecords(records); parseErr != nil {
-		return errorResult(fmt.Sprintf("%s: the command's output could not be read: %v", errRejected, parseErr))
+	if !call.full {
+		if records, parseErr = s.briefRecords(records); parseErr != nil {
+			return errorResult(fmt.Sprintf("%s: the command's output could not be read: %v", errRejected, parseErr))
+		}
 	}
 	result := mcpResult{Summary: run.note.summary, Details: run.note.details, Notices: notices, Records: records}
 	if s.collection {

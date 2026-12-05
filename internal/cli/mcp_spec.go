@@ -41,6 +41,10 @@ const mcpTextBudget = 16000
 // an agent can page through a result that limit cut short.
 const offsetArg = "offset"
 
+// fullArg is the argument a tool with brief records takes to return each
+// record whole, so nothing the command prints is out of reach.
+const fullArg = "full"
+
 // Cobra keeps flag rules in flag annotations under these keys.
 const (
 	cobraRequired          = cobra.BashCompOneRequiredFlag
@@ -206,6 +210,12 @@ func newMCPSpec(cmd *cobra.Command, meta mcpTool) (mcpSpec, error) {
 			})
 		}
 	})
+	if len(meta.brief) > 0 {
+		add(mcpParam{name: fullArg, value: switchValue{}}, &jsonschema.Schema{
+			Type:        "boolean",
+			Description: "Return each record whole, as the command prints it; without full, records leave out " + strings.Join(meta.brief, ", "),
+		})
+	}
 	if spec.bulk {
 		add(mcpParam{name: offsetArg, value: countValue{}}, &jsonschema.Schema{
 			Type: "integer", Minimum: new(0.0), Maximum: new(float64(maxCount)),
@@ -253,13 +263,13 @@ func newMCPSpec(cmd *cobra.Command, meta mcpTool) (mcpSpec, error) {
 	if err != nil {
 		return spec, fmt.Errorf("%s: %w", name, err)
 	}
-	for _, path := range meta.brief {
-		if !dropProperty(output.Properties["records"].Items, strings.Split(path, ".")) {
-			return spec, fmt.Errorf("%s: brief names %s, which the record does not have", name, path)
-		}
-	}
 	if err := describeRecord(output.Properties["records"].Items, docs, spec.argumentWords, ""); err != nil {
 		return spec, fmt.Errorf("%s: %w", name, err)
+	}
+	for _, path := range meta.brief {
+		if !briefProperty(output.Properties["records"].Items, strings.Split(path, ".")) {
+			return spec, fmt.Errorf("%s: brief names %s, which the record does not have", name, path)
+		}
 	}
 	spec.tool = &mcp.Tool{
 		Name:         name,

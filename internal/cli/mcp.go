@@ -54,14 +54,30 @@ A tool returns its records with the command's summary line, the numbers
 behind it where the command reports them, and any warnings it wrote to
 stderr. A collection tool returns at most ` + fmt.Sprint(config.DefaultMCPRecordLimit) + ` records unless the call
 sets limit or all, with how many matched and the offset of the next
-page; limit 0 returns only the counts. Listing tools leave out the IDs
-beside names a record already gives and a transaction's import details;
-the get tools return every field. A result's text
-copy stays under ` + fmt.Sprint(mcpTextBudget) + ` bytes: past that it keeps the records that fit
-and names how to reach the rest, while the structured result keeps every
-record. A failed call returns an error result naming its category. The
-server instructions describe these conventions, and each tool's output
-schema describes its record fields from 'ynab help output-formats'.
+page; limit 0 returns only the counts. A result's text copy stays under
+` + fmt.Sprint(mcpTextBudget) + ` bytes: past that it keeps the records that fit and names how to
+reach the rest, while the structured result keeps every record. A failed
+call returns an error result naming its category. The server
+instructions describe these conventions, and each tool's output schema
+describes its record fields from 'ynab help output-formats'.
+
+Brief records: unless a call sets full, the listing tools below leave
+out the fields listed beside them, which are IDs beside names a record
+already gives, a transaction's import details, and a category target's
+schedule and progress details. With full, a call gets each record whole,
+as the command prints it; the get tools always return every field.
+
+` + mcpBriefList() + `
+
+A tool returns what its command prints, makes the same requests, and
+leaves the plan in the same state, apart from four differences. It
+skips the plan lookup, as described above. Listing tools return brief records
+unless the call sets full. An error message names the tool's arguments
+instead of flags, and tool calls instead of ynab command lines. The
+input schema refuses some arguments before the command runs, such as a
+value of the wrong type, out of range, or not among the choices, with
+its own message; the command refuses the same input with its message,
+except a limit above ` + fmt.Sprint(maxCount) + `, which the command takes.
 
 Once listening, the server writes "serving plan NAME on URL" to stderr,
 then one line per tool call: the tool, the protocol revision, ok or the
@@ -191,6 +207,33 @@ func mcpToolList() string {
 	for _, path := range mcpExposedPaths() {
 		effect := mcpRegistry[path].(mcpExposed).tool.effect
 		lines = append(lines, fmt.Sprintf("  %-23s %-7s ynab %s", mcpToolName(path), effect, path))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// mcpBriefList is the help's list of the fields each listing tool leaves
+// out unless the call sets full, drawn from the registry.
+func mcpBriefList() string {
+	var lines []string
+	for _, path := range mcpExposedPaths() {
+		brief := mcpRegistry[path].(mcpExposed).tool.brief
+		if len(brief) == 0 {
+			continue
+		}
+		line := fmt.Sprintf("  %-19s", mcpToolName(path))
+		for i, field := range brief {
+			word := field
+			if i < len(brief)-1 {
+				word += ","
+			}
+			if len(line)+1+len(word) > 72 {
+				lines = append(lines, line)
+				line = strings.Repeat(" ", 22) + word
+				continue
+			}
+			line += " " + word
+		}
+		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n")
 }
