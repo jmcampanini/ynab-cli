@@ -1,9 +1,10 @@
 package cli
 
 import (
-	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"reflect"
 	"time"
+
+	"github.com/jmcampanini/ynab-cli/internal/selection"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/spf13/cobra"

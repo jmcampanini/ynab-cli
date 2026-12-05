@@ -171,7 +171,7 @@ func TestWriteAnswersWithoutTheRecordFail(t *testing.T) {
 // that says so, while a read that timed out and a write that never
 // connected are ordinary failures.
 func TestAWriteWithoutAnAnswerHasAnUnknownOutcome(t *testing.T) {
-	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		time.Sleep(200 * time.Millisecond)
 	}))
 	t.Cleanup(slow.Close)
