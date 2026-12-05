@@ -151,7 +151,10 @@ Command groups:
 func Execute() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err := newRoot(defaultDependencies()).ExecuteContext(ctx)
+	deps, err := fakeAPIDependencies(defaultDependencies())
+	if err == nil {
+		err = newRoot(deps).ExecuteContext(ctx)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ynab: %s\n", strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(err.Error()))
 	}
