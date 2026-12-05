@@ -164,6 +164,20 @@ func TestCreateSendsSingleSplitAndTransferBodies(t *testing.T) {
 	}
 }
 
+// TestCreateTransferClaimsNoNewPayee is the regression test for a transfer
+// reported as creating the account's transfer payee, which already exists.
+func TestCreateTransferClaimsNoNewPayee(t *testing.T) {
+	h := newHarness(t)
+
+	out, err := h.execute(t, "transactions", "create", "--account", "Chase Checking", "--date", "today", "--amount", "-500", "--transfer-to", "Visa", "--allow-writes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out, "\ncreated 1 transaction\n") {
+		t.Errorf("transfer create =\n%s\nwant it to end with the line \"created 1 transaction\" and claim no payee", out)
+	}
+}
+
 func TestCreateDryRunPrintsThePreview(t *testing.T) {
 	h := newHarness(t)
 

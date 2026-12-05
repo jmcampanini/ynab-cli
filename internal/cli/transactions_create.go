@@ -122,10 +122,11 @@ the create. A dry run makes every read and skips the create.
 				}
 				return err
 			}
-			// The API may have matched the name to a payee through a rename
-			// rule, so creation is claimed from the stored record.
+			// Only a payee name can create a payee, and the API may have
+			// matched it to an existing one through a rename rule, so
+			// creation is claimed from the stored record.
 			summary := s.summary("created", "create", 1)
-			if stored.PayeeID != nil && !s.knownPayee(*stored.PayeeID) {
+			if change.PayeeName != nil && stored.PayeeID != nil && !s.knownPayee(*stored.PayeeID) {
 				summary += fmt.Sprintf(" and the payee %q", render.Text(stored.PayeeName))
 			}
 			return s.printTransaction(cmd, output, stored, summary)
