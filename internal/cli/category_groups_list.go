@@ -79,7 +79,7 @@ Two requests: the plans endpoint, then the categories endpoint.
 }
 
 var categoryGroupsListTool = mcpTool{
-	description: `List the plan's category groups with how many categories each holds: the groups categories_update can move a category into, and the "Group" part of a "Group: Name" category name. Hidden groups are left out unless hidden is set.`,
+	description: `List the plan's category groups with how many categories each holds; a group's name is the "Group" part of a "Group: Name" category name. Hidden groups are left out unless hidden is set.`,
 	effect:      mcpReads,
 	record:      reflect.TypeFor[categoryGroupRecord](),
 	recordDoc:   "Category group",

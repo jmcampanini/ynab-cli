@@ -198,7 +198,7 @@ Future-refill warnings include categories omitted by --underfunded.
 }
 
 var reportsFundingTool = mcpTool{
-	description: `List each category with a target for one month: the target in words and amount, assigned, activity, available, what it still needs (underfunded), percent complete, and months left. underfunded keeps only targets still needing money. The summary counts and totals the underfunded targets either way; months_fund with all_underfunded assigns that total.`,
+	description: `List each category with a target for one month: the target in words and amount, assigned, activity, available, what it still needs (underfunded), percent complete, and months left. underfunded keeps only targets still needing money. The summary counts and totals the underfunded targets either way.`,
 	effect:      mcpReads,
 	record:      reflect.TypeFor[fundingRecord](),
 	recordDoc:   "Funding report",

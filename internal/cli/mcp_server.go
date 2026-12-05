@@ -129,7 +129,7 @@ Every tool works on this plan (ID %s) and takes no plan argument. Start with pla
 
 Conventions:
 - Amounts are decimal currency units; outflows are negative.
-- Accounts, categories, and payees are named by ID or exact name, ignoring case; a category may also be "Group: Name". A name that matches nothing fails and lists the closest names, except a payee name given to transactions_create or transactions_update, which creates the payee.
+- Accounts, categories, and payees are named by ID or exact name, ignoring case; a category may also be "Group: Name". A name that matches nothing fails and lists the closest names, except a payee name given to a write that records a transaction, which creates the payee.
 - Dates are YYYY-MM-DD, today, or yesterday. Months are YYYY-MM, YYYY-MM-01, or current, the calendar month in UTC.
 - Writes apply at once and cannot be undone. dry_run returns the records a write would leave, marked dry_run, and changes nothing.
 

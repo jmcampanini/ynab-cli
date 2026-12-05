@@ -74,7 +74,9 @@ only ` + strings.Join(mcpDirectTools, ", ") + `, which most
 sessions start with. --pi-config prints, without connecting, a pi
 mcp.json that does this for the --listen address and hides every tool
 that writes, for an agent that should only read; delete its hidden
-entries to allow writes. Run 'pi mcp list' to check it.
+entries to allow writes. Run 'pi mcp list' to check it. No read tool and
+nothing in the server instructions names a tool that writes, so hiding
+them leaves no reference to a missing tool.
 
 ` + configHelp + "\n\n" + planHelp,
 		Example: `  ynab mcp

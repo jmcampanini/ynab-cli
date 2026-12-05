@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/jmcampanini/ynab-cli/internal/ynab"
 	"github.com/spf13/cobra"
 )
 
@@ -205,5 +206,43 @@ func TestPiConfigHidesExactlyTheWriteTools(t *testing.T) {
 	slices.Sort(direct)
 	if want := []string{"categories_list", "plans_status", "transactions_list"}; !slices.Equal(direct, want) {
 		t.Errorf("direct = %v, want %v", direct, want)
+	}
+}
+
+// TestReadToolsNameNoWriteTool keeps a read-only deployment, one that
+// hides the write tools, from being steered toward tools it lacks: no
+// read tool's description, argument, or record field, and nothing in the
+// server instructions, names a tool that writes. Write tools may name
+// any tool.
+func TestReadToolsNameNoWriteTool(t *testing.T) {
+	specs, err := mcpSpecs(defaultDependencies())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var writes []string
+	for _, spec := range specs {
+		if !spec.tool.Annotations.ReadOnlyHint {
+			writes = append(writes, spec.tool.Name)
+		}
+	}
+	naming := regexp.MustCompile(`\b(` + strings.Join(writes, "|") + `)\b`)
+	check := func(where, text string) {
+		if found := naming.FindString(text); found != "" {
+			t.Errorf("%s names the write tool %s: %q", where, found, text)
+		}
+	}
+	check("the server instructions", mcpInstructions(ynab.Plan{ID: "p", Name: "Plan"}))
+	for _, spec := range specs {
+		if !spec.tool.Annotations.ReadOnlyHint {
+			continue
+		}
+		check(spec.tool.Name, spec.tool.Description)
+		for _, schema := range []any{spec.tool.InputSchema, spec.tool.OutputSchema} {
+			raw, err := json.Marshal(schema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(spec.tool.Name+" schema", string(raw))
+		}
 	}
 }
