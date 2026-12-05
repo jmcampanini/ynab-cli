@@ -84,7 +84,10 @@ by ID. The API cannot change the lines of a split once it exists.
 
 Requests: the plans endpoint, the accounts endpoint, the payees endpoint
 with --payee, the categories endpoint with --category or --split, then
-the create. A dry run makes every read and skips the create.
+the create. A dry run makes every read and skips the create. When the
+API refuses a duplicate --import-id, the account's transactions since
+the create's date are read to name the one that has it, and if it is
+older, the account's transactions since the plan's first month.
 
 ` + writeHelp + "\n\n" + planHelp + "\n\n" + dateFlagHelp + "\n\n" + configHelp + "\n\n" + outputHelp,
 		Example: `  ynab transactions create --account "Cash on Hand" --date today \
@@ -135,7 +138,7 @@ the create. A dry run makes every read and skips the create.
 			if err != nil {
 				var apiErr *ynab.Error
 				if errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict && importID != "" {
-					return s.duplicateImport(cmd, change.AccountID, importID, err)
+					return s.duplicateImport(cmd, change, err)
 				}
 				return err
 			}
@@ -222,15 +225,21 @@ var transactionsCreateTool = mcpTool{
 // account already has a transaction with importID: it names that
 // transaction, so a create retried after an uncertain result can be
 // reconciled. When the lookup fails, the API's error stands.
-func (s *writeSession) duplicateImport(cmd *cobra.Command, accountID, importID string, err error) error {
-	existing, lookupErr := s.client.AccountTransactions(cmd.Context(), s.plan.ID, accountID, ynab.TransactionFilter{SinceDate: s.plan.FirstMonth})
-	if lookupErr == nil {
+func (s *writeSession) duplicateImport(cmd *cobra.Command, change ynab.SaveTransaction, err error) error {
+	// A retried create carries the same date, so the account's
+	// transactions since that date usually hold the duplicate; only when
+	// they do not is the account read back to the plan's first month.
+	for _, since := range []string{change.Date, s.plan.FirstMonth} {
+		existing, lookupErr := s.client.AccountTransactions(cmd.Context(), s.plan.ID, change.AccountID, ynab.TransactionFilter{SinceDate: since})
+		if lookupErr != nil {
+			break
+		}
 		for _, tx := range existing {
-			if render.Text(tx.ImportID) == importID {
+			if render.Text(tx.ImportID) == change.ImportID {
 				return fmt.Errorf("nothing created: import id %q is already on transaction %s (%s, %s, %s); see it with %w",
-					importID, tx.ID, tx.Date, render.Text(tx.PayeeName), tx.Amount.Format(s.plan.CurrencyFormat), &commandHint{commands: [][]string{{"transactions", "get", tx.ID}}})
+					change.ImportID, tx.ID, tx.Date, render.Text(tx.PayeeName), tx.Amount.Format(s.plan.CurrencyFormat), &commandHint{commands: [][]string{{"transactions", "get", tx.ID}}})
 			}
 		}
 	}
-	return fmt.Errorf("nothing created: import id %q is already on a transaction of the account: %w", importID, err)
+	return fmt.Errorf("nothing created: import id %q is already on a transaction of the account: %w", change.ImportID, err)
 }

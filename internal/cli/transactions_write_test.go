@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -136,7 +137,7 @@ func TestCreateSendsSingleSplitAndTransferBodies(t *testing.T) {
 		{
 			"split with Group: Name and a memo",
 			[]string{"--account", "Visa", "--date", "today", "--amount", "-100", "--payee", "p2", "--split", "Bills: Internet=-40:router", "--split", "Dining Out=-60"},
-			`{"account_id":"a2","date":"2026-09-15","amount":-100000,"payee_id":"p2","subtransactions":[{"category_id":"c1","memo":"router","amount":-40000},{"category_id":"c3","amount":-60000}]}`,
+			`{"account_id":"a2","date":"2026-09-15","amount":-100000,"payee_id":"p2","subtransactions":[{"category_id":"c1","memo":"router","amount":-40000},{"category_id":"c3","amount":-60000}],"category_id":null}`,
 		},
 		{
 			"transfer",
@@ -228,7 +229,7 @@ func TestBulkFieldCommandsSendTheirBodies(t *testing.T) {
 		{[]string{"update", "t3", "t5", "--memo", "", "--flag", "none", "--transfer-to", "Chase Checking"}, `{"transactions":[{"flag_color":null,"id":"t3","memo":"","payee_id":"tp1"},{"flag_color":null,"id":"t5","memo":"","payee_id":"tp1"}]}`, "updated 2 transactions"},
 		{[]string{"update", "t3", "--payee", "Corner Store"}, `{"transactions":[{"id":"t3","payee_name":"Corner Store"}]}`, `updated 1 transaction and created the payee "Corner Store"`},
 		// t3 is a plain -12.34 Visa transaction in Dining Out (c3); Rent is c2.
-		{[]string{"update", "t3", "--split", "Rent=-10", "--split", "Dining Out=-2.34:snacks"}, `{"transactions":[{"id":"t3","subtransactions":[{"category_id":"c2","amount":-10000},{"category_id":"c3","memo":"snacks","amount":-2340}]}]}`, "updated 1 transaction"},
+		{[]string{"update", "t3", "--split", "Rent=-10", "--split", "Dining Out=-2.34:snacks"}, `{"transactions":[{"id":"t3","subtransactions":[{"category_id":"c2","amount":-10000},{"category_id":"c3","memo":"snacks","amount":-2340}],"category_id":null}]}`, "updated 1 transaction"},
 		{[]string{"categorize", "--category", "Bills: Internet", "t5"}, `{"transactions":[{"category_id":"c1","id":"t5"}]}`, "categorized 1 transaction"},
 		{[]string{"categorize", "--all-uncategorized", "--category", "c3"}, `{"transactions":[{"category_id":"c3","id":"t5"},{"category_id":"c3","id":"t4"}]}`, "categorized 2 transactions"},
 		{[]string{"approve", "--all-unapproved", "--account", "Visa"}, `{"transactions":[{"approved":true,"id":"t3"}]}`, "approved 1 transaction"},
@@ -601,6 +602,11 @@ func TestDuplicateImportIDNamesTheImportID(t *testing.T) {
 		out, err := h.execute(t, "transactions", "create", "--account", "Visa", "--date", "today", "--amount", "-1", "--import-id", test.importID, "--allow-writes")
 		if err == nil || out != "" || status.Code(err) != status.ExitFailure || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("create with import id %q = %q, %v (exit %d), want %q", test.importID, out, err, status.Code(err), test.want)
+		}
+		// t3 predates today, 2026-09-15, so the lookup reads from today,
+		// then from the plan's first month.
+		if !slices.Equal(h.requests[len(h.requests)-2:], []string{"/plans/p1/accounts/a2/transactions?since_date=2026-09-15", "/plans/p1/accounts/a2/transactions?since_date=2024-01-01"}) {
+			t.Errorf("requests = %v, want the two account reads last", h.requests)
 		}
 	}
 }

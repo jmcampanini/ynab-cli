@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -217,5 +218,29 @@ func TestCategoriesGetAmbiguousAndMissingNames(t *testing.T) {
 	}
 	if missing == nil || !strings.HasPrefix(missing.Error(), `category "Internets" not found; closest names: "Bills: Internet", "Wishes: Internet", `) {
 		t.Errorf("miss error = %v", missing)
+	}
+}
+
+// TestOutputFormatsShowsATargetDescriptionAsPrinted checks that the
+// output-formats topic's example of a target description is the text the
+// command prints for such a target.
+func TestOutputFormatsShowsATargetDescriptionAsPrinted(t *testing.T) {
+	h := newHarness(t)
+	out, err := h.execute(t, "categories", "get", "c1", "--jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var record struct {
+		Target struct {
+			Description string `json:"description"`
+		} `json:"target"`
+	}
+	if err := json.Unmarshal([]byte(out), &record); err != nil {
+		t.Fatal(err)
+	}
+	example := strings.Replace(record.Target.Description, "80.00", "800.00", 1)
+	topic := strings.Join(strings.Fields(outputFormatsTopic().Long), " ")
+	if !strings.Contains(topic, `"`+example+`"`) {
+		t.Errorf("the topic does not show %q", example)
 	}
 }

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -215,12 +216,24 @@ func (s *writeSession) printCategory(cmd *cobra.Command, output outputFlags, cat
 		return render.JSONL(out, records)
 	}
 
-	if err := render.Fields(out, categoryFields(records[0].Record, s.plan.CurrencyFormat)); err != nil {
+	fields := categoryFields(records[0].Record, s.plan.CurrencyFormat)
+	if s.dryRun {
+		// A preview leaves out the progress only the API computes; its
+		// rows would be blank, so they are not printed.
+		fields = slices.DeleteFunc(fields, func(field [2]string) bool {
+			return field[1] == "" && slices.Contains(computedTargetRows, field[0])
+		})
+	}
+	if err := render.Fields(out, fields); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(out, "\n%s\n", summary)
 	return err
 }
+
+// computedTargetRows are the target rows only the API computes, which a
+// dry run cannot fill.
+var computedTargetRows = []string{"target progress", "target months left", "target underfunded", "target funded", "target left"}
 
 // writableGroup resolves a --group operand and refuses a group the API
 // owns, which it does not place categories in.

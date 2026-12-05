@@ -28,19 +28,20 @@ removes the flag).
 one, keeping its ID, cleared state, and approval. The lines must total
 its amount, or --amount when given, and --category is refused. The API
 cannot change a split's lines once it exists, and refuses a split on a
-tracking account or on a transfer between plan accounts. --split reads
-the transaction first. There is no --import-id, because the API treats
-it as a way to name a transaction rather than a field to set. Bulk
-updates reject changes to a split's date or amount; --category is
-ignored. Dry runs reject those date and amount changes too.
---transfer-to with --category is refused when the transaction and the
-target are both plan accounts.
+tracking account or on a transfer between plan accounts. There is no
+--import-id, because the API treats it as a way to name a transaction
+rather than a field to set. Bulk updates reject changes to a split's
+date or amount; --category is ignored. Dry runs reject those date and
+amount changes too. --transfer-to with --category is refused when the
+transaction and the target are both plan accounts.
 
 Requests: the plans endpoint, the accounts endpoint, the payees endpoint
-with --payee, the categories endpoint with --category, then one bulk
-update per 100 transactions. --transfer-to with --category and without
---account reads the current records first, as a dry run does, to find
-each transaction's account.
+with --payee, the categories endpoint with --category or --split, then
+one bulk update per 100 transactions. --split, and --transfer-to with
+--category and without --account, read the current records first, as a
+dry run does; --split to check the transaction, --transfer-to to find
+each transaction's account. --split sends category_id as null with the
+lines, as the API asks when making a split.
 
 ` + writeHelp + "\n\n" + bulkHelp + "\n\n" + planHelp + "\n\n" + dateFlagHelp + "\n\n" + configHelp + "\n\n" + outputHelp,
 		Example: `  ynab transactions update 7a3e... --memo "reimbursed" --flag green --dry-run

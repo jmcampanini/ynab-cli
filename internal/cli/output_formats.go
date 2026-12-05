@@ -85,8 +85,9 @@ categories update, months assign, move, cover, fund):
   available           amount; negative when overspent
   target              object; omitted when the category has no target
     description         the target in words, such as "plan your spending
-                        (NEED): 800.00 monthly, set aside the full
-                        amount each period"
+                        (NEED): 800.00 monthly, due on the last day of
+                        the month, set aside the full amount each
+                        period"
     type                TB, TBD, MF, NEED, or DEBT
     amount              amount
     date                YYYY-MM-DD; omitted unless the type has one
@@ -245,22 +246,23 @@ Status (plans status --jsonl):
   age_of_money            days; omitted until the plan has one
   overspent_count         categories with available below zero
   overspent_total         amount, the sum of those available amounts
-  overspent               array of those categories; empty when none
-    id                      category id
-    name                    category name
-    group                   category group name
-    amount                  amount available, below zero
   underfunded_count       targets still needing money this month
   underfunded_total       amount
-  underfunded             array of those categories; empty when none
-    id                      category id
-    name                    category name
-    group                   category group name
-    amount                  amount the target still needs this month
   unapproved_count        integer
   uncategorized_count     integer
   import_error_accounts   array of open account names in direct import
                           error; empty when none
+  overspent               the overspent categories; empty when none
+    id                      category id
+    name                    category name
+    group                   category group name
+    amount                  amount available, below zero
+  underfunded             the categories whose targets still need money;
+                          empty when none
+    id                      category id
+    name                    category name
+    group                   category group name
+    amount                  amount the target still needs this month
 
 Funding report (reports funding):
   id                 string

@@ -94,8 +94,14 @@ the update. The API cannot delete or hide a category.
 				if category.TargetType == nil {
 					return flagErrorf("category %q has no target to repeat; give --target with --target-frequency", args[0])
 				}
-				// The API requires goal_target with goal_frequency, so the
-				// current amount is sent.
+				// The amount is per period, so it carries over only when
+				// the period stays the same; the API requires goal_target
+				// with goal_frequency, so that amount is sent.
+				current := currentFrequency(category)
+				if current != save.TargetFrequency {
+					return flagErrorf("category %q has a target of %s %s; changing how often it repeats changes what the amount means, so give --target with --target-frequency %s",
+						args[0], category.TargetAmount.Format(s.plan.CurrencyFormat), current, save.TargetFrequency)
+				}
 				save.SetTargetAmount(category.TargetAmount)
 			}
 
@@ -146,4 +152,25 @@ func targetArgs(own map[string]mcpArg) map[string]mcpArg {
 	}
 	maps.Copy(args, own)
 	return args
+}
+
+// currentFrequency names how often a category's target repeats, as
+// --target-frequency would: monthly, weekly, or yearly, or a description
+// such as "every 2 months" or "with no repeat" for one it cannot name.
+func currentFrequency(category ynab.Category) string {
+	every := 1
+	if category.TargetCadenceFreq != nil {
+		every = *category.TargetCadenceFreq
+	}
+	if category.TargetCadence != nil && every == 1 {
+		for frequency, cadence := range targetCadences {
+			if cadence == *category.TargetCadence {
+				return frequency
+			}
+		}
+	}
+	if category.TargetCadence == nil || *category.TargetCadence == 0 {
+		return "with no repeat"
+	}
+	return "on another schedule"
 }

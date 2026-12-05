@@ -2,6 +2,7 @@ package cli
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -132,7 +133,7 @@ import errors    Visa
 	if table != wantTable {
 		t.Errorf("plans status =\n%s\nwant\n%s", table, wantTable)
 	}
-	wantJSONL := `{"month":"2026-09","ready_to_assign":-500.00,"overspent_count":1,"overspent_total":-25.00,"overspent":[{"id":"c3","name":"Dining Out","group":"Fun","amount":-25.00}],"underfunded_count":0,"underfunded_total":0.00,"underfunded":[],"unapproved_count":3,"uncategorized_count":2,"import_error_accounts":["Visa"]}` + "\n"
+	wantJSONL := `{"month":"2026-09","ready_to_assign":-500.00,"overspent_count":1,"overspent_total":-25.00,"underfunded_count":0,"underfunded_total":0.00,"unapproved_count":3,"uncategorized_count":2,"import_error_accounts":["Visa"],"overspent":[{"id":"c3","name":"Dining Out","group":"Fun","amount":-25.00}],"underfunded":[]}` + "\n"
 	if jsonl != wantJSONL {
 		t.Errorf("plans status --jsonl =\n%s\nwant\n%s", jsonl, wantJSONL)
 	}
@@ -187,5 +188,37 @@ func TestPlanStatusCountsUncategorizedButNotInflowOverspending(t *testing.T) {
 
 	if status.OverspentCount != 1 || status.OverspentTotal != -20000 {
 		t.Errorf("newPlanStatus() = %+v, want one overspent category totaling -20.00", status)
+	}
+}
+
+// TestPlansStatusCSVKeepsItsColumnOrder pins the CSV header: the columns
+// the command had before keep their positions, and the category lists
+// come after them, so scripts reading by position keep working.
+func TestPlansStatusCSVKeepsItsColumnOrder(t *testing.T) {
+	h := newHarness(t)
+	out, err := h.execute(t, "plans", "status", "--csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	header, _, _ := strings.Cut(out, "\n")
+	want := "month,ready_to_assign,age_of_money,overspent_count,overspent_total,underfunded_count,underfunded_total,unapproved_count,uncategorized_count,import_error_accounts,overspent,underfunded"
+	if header != want {
+		t.Errorf("header =\n%s\nwant\n%s", header, want)
+	}
+}
+
+// TestPlansStatusReadsTheMonthItNames checks that --month reads that
+// month and summarizes it, while the counts still describe the plan now.
+func TestPlansStatusReadsTheMonthItNames(t *testing.T) {
+	h := newHarness(t)
+	out, err := h.execute(t, "plans", "status", "--month", "2026-08", "--jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out, `{"month":"2026-08",`) || !slices.Contains(h.requests, "/plans/p1/months/2026-08-01") {
+		t.Errorf("plans status --month 2026-08 = %s, requests %v; want August read and summarized", out, h.requests)
+	}
+	if _, err := h.execute(t, "plans", "status", "--month", "October"); err == nil || !strings.Contains(err.Error(), `invalid month "October"`) {
+		t.Errorf("plans status --month October = %v, want the month refused", err)
 	}
 }

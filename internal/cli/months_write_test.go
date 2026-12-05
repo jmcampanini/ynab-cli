@@ -337,3 +337,14 @@ dry run, nothing changed: would fund 1 category with $100.00 from Credit Card Pa
 		t.Errorf("dry run wrote: %v", h.writes)
 	}
 }
+
+// TestMonthsCoverChecksTheSourceBeforeSayingThereIsNothingToCover
+// checks that a source that names nothing fails even when the category
+// needs no cover, so a mistyped --from never passes unnoticed.
+func TestMonthsCoverChecksTheSourceBeforeSayingThereIsNothingToCover(t *testing.T) {
+	h := newHarness(t)
+	_, err := h.execute(t, "months", "cover", "Rent", "--from", "Nowhere", "--allow-writes")
+	if err == nil || !strings.Contains(err.Error(), `"Nowhere" not found`) || len(h.writes) != 0 {
+		t.Errorf("cover Rent --from Nowhere = %v, writes %v; want the source refused and no writes", err, h.writes)
+	}
+}

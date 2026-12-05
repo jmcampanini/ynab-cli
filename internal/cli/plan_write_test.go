@@ -97,6 +97,8 @@ func TestCategoryWritesRefuseWhatTheSpecForbids(t *testing.T) {
 		{[]string{"create", "Water", "--group", "Bills", "--target", "5", "--target-date", "2027-13"}, "invalid --target-date", status.ExitFailure, false},
 		{[]string{"create", "", "--group", "Bills"}, "NAME must not be empty", status.ExitFailure, false},
 		{[]string{"update", "Dining Out", "--target-frequency", "monthly"}, `category "Dining Out" has no target to repeat`, status.ExitFailure, true},
+		// Internet (c1) has an 80.00 monthly target in the fixture.
+		{[]string{"update", "c1", "--target-frequency", "weekly"}, `category "c1" has a target of $80.00 monthly; changing how often it repeats changes what the amount means, so give --target with --target-frequency weekly`, status.ExitFailure, true},
 		{[]string{"update", "Rent", "--no-target", "--target", "5"}, "no-target", status.ExitUsage, false},
 		{[]string{"update", "Rent"}, "give at least one field to change", status.ExitFailure, false},
 		{[]string{"update", "Rent", "--name", ""}, "--name must not be empty", status.ExitFailure, false},
@@ -137,28 +139,23 @@ func TestCategoryDryRunsPreviewTheTargetFromTheSpecRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := `id                  c2
-name                Rent
-group               Bills
-month               2026-09
-hidden              false
-internal            false
+	want := `id               c2
+name             Rent
+group            Bills
+month            2026-09
+hidden           false
+internal         false
 note
-assigned            $1,500.00
-activity            -$1,500.00
-available           $0.00
-target              monthly funding (MF)
-target amount       $1,600.00
-target date         2027-06-01
-target cadence      monthly
-target day          last day of the month
+assigned         $1,500.00
+activity         -$1,500.00
+available        $0.00
+target           monthly funding (MF)
+target amount    $1,600.00
+target date      2027-06-01
+target cadence   monthly
+target day       last day of the month
 target rollover
-target created      2024-01
-target progress
-target months left
-target underfunded
-target funded
-target left
+target created   2024-01
 target snoozed
 
 dry run, nothing changed: would update category "Bills: Rent"
@@ -398,6 +395,36 @@ created savings account "Emergency Fund" with $1,000.50
 		// costs the plans read.
 		if (tc.wantExit == status.ExitUsage || tc.wantErr == "NAME must not be empty") && len(h.requests) != 0 {
 			t.Errorf("accounts create %v made requests before rejecting the input: %v", tc.args, h.requests)
+		}
+	}
+}
+
+// TestDryRunPreviewsSayWhatTheyLeaveOut checks the note each kind of
+// preview prints on stderr, and that a category preview prints no blank
+// rows for the target progress it cannot compute.
+func TestDryRunPreviewsSayWhatTheyLeaveOut(t *testing.T) {
+	tests := []struct {
+		args []string
+		note string
+	}{
+		{[]string{"categories", "update", "c1", "--target", "90", "--dry-run"},
+			"dry run: target underfunded, overall_funded, overall_left, percent_complete, and months_to_assign are left out because only the API computes them from the changed target"},
+		{[]string{"months", "assign", "c1", "50", "--dry-run"},
+			"dry run: target overall_funded, overall_left, and percent_complete are left out because only the API computes them; underfunded shrinks by the amount assigned"},
+	}
+	for _, test := range tests {
+		h := newHarness(t)
+		stdout, stderr, err := h.executeStreams(t, test.args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimSpace(stderr) != test.note {
+			t.Errorf("%v stderr = %q, want %q", test.args, stderr, test.note)
+		}
+		for _, row := range []string{"target progress", "target months left", "target underfunded", "target funded", "target left"} {
+			if strings.Contains(stdout, row) {
+				t.Errorf("%v prints the blank row %q:\n%s", test.args, row, stdout)
+			}
 		}
 	}
 }

@@ -15,18 +15,20 @@ import (
 // statusRecord is the --jsonl shape of the plan's one-screen summary for
 // one month.
 type statusRecord struct {
-	Month               string           `json:"month"`
-	ReadyToAssign       ynab.Amount      `json:"ready_to_assign"`
-	AgeOfMoney          *int             `json:"age_of_money,omitempty"`
-	OverspentCount      int              `json:"overspent_count"`
-	OverspentTotal      ynab.Amount      `json:"overspent_total"`
-	Overspent           []statusCategory `json:"overspent"`
-	UnderfundedCount    int              `json:"underfunded_count"`
-	UnderfundedTotal    ynab.Amount      `json:"underfunded_total"`
-	Underfunded         []statusCategory `json:"underfunded"`
-	UnapprovedCount     int              `json:"unapproved_count"`
-	UncategorizedCount  int              `json:"uncategorized_count"`
-	ImportErrorAccounts []string         `json:"import_error_accounts"`
+	Month               string      `json:"month"`
+	ReadyToAssign       ynab.Amount `json:"ready_to_assign"`
+	AgeOfMoney          *int        `json:"age_of_money,omitempty"`
+	OverspentCount      int         `json:"overspent_count"`
+	OverspentTotal      ynab.Amount `json:"overspent_total"`
+	UnderfundedCount    int         `json:"underfunded_count"`
+	UnderfundedTotal    ynab.Amount `json:"underfunded_total"`
+	UnapprovedCount     int         `json:"unapproved_count"`
+	UncategorizedCount  int         `json:"uncategorized_count"`
+	ImportErrorAccounts []string    `json:"import_error_accounts"`
+	// Overspent and Underfunded came after the fields above, so they
+	// follow them, and CSV readers that go by position keep working.
+	Overspent   []statusCategory `json:"overspent"`
+	Underfunded []statusCategory `json:"underfunded"`
 }
 
 // statusCategory names one category behind an overspent or underfunded
