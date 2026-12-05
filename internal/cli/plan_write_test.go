@@ -99,6 +99,7 @@ func TestCategoryWritesRefuseWhatTheSpecForbids(t *testing.T) {
 		{[]string{"update", "Dining Out", "--target-frequency", "monthly"}, `category "Dining Out" has no target to repeat`, status.ExitFailure, true},
 		// Internet (c1) has an 80.00 monthly target in the fixture.
 		{[]string{"update", "c1", "--target-frequency", "weekly"}, `category "c1" has a target of $80.00 monthly; changing how often it repeats changes what the amount means, so give --target with --target-frequency weekly`, status.ExitFailure, true},
+		{[]string{"update", "c1", "--target-frequency", "yearly"}, "a yearly target needs --target-date, the date it is due each year", status.ExitFailure, true},
 		{[]string{"update", "Rent", "--no-target", "--target", "5"}, "no-target", status.ExitUsage, false},
 		{[]string{"update", "Rent"}, "give at least one field to change", status.ExitFailure, false},
 		{[]string{"update", "Rent", "--name", ""}, "--name must not be empty", status.ExitFailure, false},

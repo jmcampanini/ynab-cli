@@ -49,9 +49,10 @@ func (f *targetFlags) bind(cmd *cobra.Command, update bool) {
 }
 
 // validate applies the rules that need no read: the date's form, a
-// weekly target takes no date and a yearly one needs it, and on create
+// weekly target takes no date, and on create a yearly one needs a date and
 // every other target flag requires --target, since there is no target yet
-// to change.
+// to change. On update a yearly target without --target-date is checked
+// after the read, since it may keep the stored date.
 func (f *targetFlags) validate(cmd *cobra.Command, create bool) error {
 	flags := cmd.Flags()
 	if flags.Changed("target-date") {
@@ -62,8 +63,8 @@ func (f *targetFlags) validate(cmd *cobra.Command, create bool) error {
 	switch {
 	case f.frequency == "weekly" && flags.Changed("target-date"):
 		return flagErrorf("a weekly target has no date; drop --target-date or choose monthly or yearly")
-	case f.frequency == "yearly" && !flags.Changed("target-date"):
-		return flagErrorf("a yearly target needs --target-date, the date it is due each year")
+	case create && f.frequency == "yearly" && !flags.Changed("target-date"):
+		return errYearlyNeedsDate
 	}
 	if flags.Changed("target") {
 		return nil
@@ -119,6 +120,9 @@ func (f *targetFlags) resolve(cmd *cobra.Command, s *writeSession, save *ynab.Sa
 	}
 	return nil
 }
+
+// errYearlyNeedsDate refuses a yearly target with no date to be due on.
+var errYearlyNeedsDate = flagErrorf("a yearly target needs --target-date, the date it is due each year")
 
 // targetDate parses YYYY-MM-DD, or YYYY-MM as the first of that month,
 // since by-date targets are month-granular. An invalid form fails before any request.
@@ -273,7 +277,9 @@ const targetHelp = `Targets:
   --target-frequency monthly, weekly, or yearly makes a repeating "plan
   your spending" target, replacing any existing one, with the --target
   amount or, on update, the current target's amount. A monthly target may
-  take --target-date, a weekly one may not, and a yearly one requires it.
+  take --target-date, a weekly one may not, and a yearly one requires it,
+  except on update of a target that is already yearly with a date, which
+  keeps that date.
   --needs-whole-amount sets aside the full amount each period and
   --needs-whole-amount=false refills up to it; the API applies it to "plan
   your spending" targets only. On a credit card payment category the API

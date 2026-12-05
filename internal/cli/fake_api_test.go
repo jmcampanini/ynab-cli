@@ -273,3 +273,45 @@ func TestEveryLeafCommandWorksAgainstTheFakeAPI(t *testing.T) {
 		t.Errorf("leaf commands not run against the fake API: %s", strings.Join(missing, ", "))
 	}
 }
+
+// TestAYearlyTargetKeepsItsDate checks that --target-frequency yearly on a
+// target that is already yearly with a date sends that date, and that a
+// target that is not yearly still needs --target-date.
+func TestAYearlyTargetKeepsItsDate(t *testing.T) {
+	s := newFakeSession(t)
+	var before struct {
+		Target struct {
+			Date string `json:"date"`
+		} `json:"target"`
+	}
+	if err := json.Unmarshal([]byte(s.run(t, []string{"categories", "get", "Car Insurance", "--jsonl"})), &before); err != nil || before.Target.Date == "" {
+		t.Fatalf("Car Insurance has no dated target in the seed: %v", err)
+	}
+	s.run(t, []string{"categories", "update", "Car Insurance", "--target-frequency", "yearly", "--allow-writes", "--jsonl"})
+	var log []struct {
+		Method string          `json:"method"`
+		Path   string          `json:"path"`
+		Body   json.RawMessage `json:"body"`
+	}
+	response, err := http.Get(s.url + "/_fake/requests")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if err := json.NewDecoder(response.Body).Decode(&log); err != nil {
+		t.Fatal(err)
+	}
+	last := log[len(log)-1]
+	// Car Insurance has a 1,440.00 yearly target with a date in the seed.
+	if want := `{"category":{"goal_target":1440000,"goal_target_date":"` + before.Target.Date + `","goal_frequency":"yearly"}}`; last.Method != http.MethodPatch || string(last.Body) != want {
+		t.Errorf("the write was %s %s %s, want PATCH with %s", last.Method, last.Path, last.Body, want)
+	}
+
+	root := newRoot(s.deps)
+	root.SetOut(io.Discard)
+	root.SetErr(io.Discard)
+	root.SetArgs([]string{"categories", "update", "Groceries", "--target-frequency", "yearly", "--allow-writes"})
+	if err := root.ExecuteContext(t.Context()); err == nil || err.Error() != "a yearly target needs --target-date, the date it is due each year" {
+		t.Errorf("a monthly target made yearly without a date = %v, want the refusal", err)
+	}
+}

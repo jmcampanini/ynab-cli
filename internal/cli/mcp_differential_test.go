@@ -423,6 +423,10 @@ var diffCases = []diffCase{
 		cli:       []string{"transactions", "update", venmoID, "--split", "Coffee=-45"},
 		wantError: "invalid_arguments: splits: minItems: array length 1 is less than 2", cliError: "a split needs two or more --split lines; for one category, use --category"},
 	{tool: "transactions_update", args: `{"ids":[""],"memo":"x"}`, cli: []string{"transactions", "update", "", "--memo", "x"}, wantError: `invalid_arguments: ids: ids/items: minLength: "" contains 0 Unicode code points, fewer than 1`, cliError: "an ID is empty; give each ID in full"},
+	// A target that stays yearly keeps its date; one that becomes yearly needs a date.
+	{tool: "categories_update", args: `{"category":"Car Insurance","target_frequency":"yearly"}`, cli: []string{"categories", "update", "Car Insurance", "--target-frequency", "yearly"}},
+	{tool: "categories_update", args: `{"category":"Groceries","target_frequency":"yearly"}`, cli: []string{"categories", "update", "Groceries", "--target-frequency", "yearly"},
+		wantError: "rejected: a yearly target needs target_date, the date it is due each year"},
 	// Text that is not an ID is refused before any request.
 	{tool: "transactions_get", args: `{"id":"../x"}`, cli: []string{"transactions", "get", "../x"}, wantError: `rejected: "../x" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`},
 	{tool: "transactions_delete", args: `{"id":"x?y=1"}`, cli: []string{"transactions", "delete", "x?y=1"}, wantError: `rejected: "x?y=1" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`},

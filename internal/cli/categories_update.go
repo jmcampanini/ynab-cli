@@ -90,6 +90,14 @@ the update. The API cannot delete or hide a category.
 			if err := target.resolve(cmd, s, &save, creditCard); err != nil {
 				return err
 			}
+			if save.TargetFrequency == "yearly" && save.TargetDate == nil {
+				// A target that stays yearly keeps the date it has.
+				if currentFrequency(category) != "yearly" || category.TargetDate == nil {
+					return errYearlyNeedsDate
+				}
+				date := *category.TargetDate
+				save.TargetDate = &date
+			}
 			if save.TargetFrequency != "" && !save.TargetAmount.Set {
 				if category.TargetType == nil {
 					return flagErrorf("category %q has no target to repeat; give --target with --target-frequency", args[0])
@@ -147,7 +155,7 @@ func targetArgs(own map[string]mcpArg) map[string]mcpArg {
 	args := map[string]mcpArg{
 		"target":             {name: "target_amount", value: amountValue{positive: true}, description: "Target amount in currency units, greater than zero"},
 		"target-date":        {description: "Target due date, YYYY-MM-DD or YYYY-MM; alone it keeps the target's type and frequency"},
-		"target-frequency":   {description: "Make a plan-your-spending target that repeats monthly, weekly, or yearly, replacing any existing one, for target_amount or the current target's amount. Monthly may take target_date, weekly may not, and yearly requires it"},
+		"target-frequency":   {description: "Make a plan-your-spending target that repeats monthly, weekly, or yearly, replacing any existing one, for target_amount or the current target's amount. Monthly may take target_date, weekly may not, and yearly requires it unless the target is already yearly with a date, which it keeps"},
 		"needs-whole-amount": {value: boolValue{}, description: "For plan-your-spending targets: true sets aside the full amount each period, false refills up to it"},
 	}
 	maps.Copy(args, own)
