@@ -88,19 +88,19 @@ func (f TransactionFilter) values() url.Values {
 // Transactions returns the plan's transactions matching the filter in the
 // API's order, oldest first, excluding pending bank transactions.
 func (c *Client) Transactions(ctx context.Context, planID string, filter TransactionFilter) ([]Transaction, error) {
-	return c.listTransactions(ctx, "/plans/"+planID+"/transactions", filter)
+	return c.listTransactions(ctx, planPath(planID, "transactions"), filter)
 }
 
 // AccountTransactions returns one account's transactions matching the
 // filter.
 func (c *Client) AccountTransactions(ctx context.Context, planID, accountID string, filter TransactionFilter) ([]Transaction, error) {
-	return c.listTransactions(ctx, "/plans/"+planID+"/accounts/"+accountID+"/transactions", filter)
+	return c.listTransactions(ctx, planPath(planID, "accounts", accountID, "transactions"), filter)
 }
 
 // MonthTransactions returns one plan month's transactions matching the
 // filter. month must be the API's YYYY-MM-01 form.
 func (c *Client) MonthTransactions(ctx context.Context, planID, month string, filter TransactionFilter) ([]Transaction, error) {
-	return c.listTransactions(ctx, "/plans/"+planID+"/months/"+month+"/transactions", filter)
+	return c.listTransactions(ctx, planPath(planID, "months", month, "transactions"), filter)
 }
 
 func (c *Client) listTransactions(ctx context.Context, path string, filter TransactionFilter) ([]Transaction, error) {
@@ -118,7 +118,7 @@ func (c *Client) Transaction(ctx context.Context, planID, transactionID string) 
 	var data struct {
 		Transaction Transaction `json:"transaction"`
 	}
-	if err := c.get(ctx, "/plans/"+planID+"/transactions/"+transactionID, &data); err != nil {
+	if err := c.get(ctx, planPath(planID, "transactions", transactionID), &data); err != nil {
 		return Transaction{}, err
 	}
 	return data.Transaction, nil
@@ -206,7 +206,7 @@ func (c *Client) CreateTransaction(ctx context.Context, planID string, tx SaveTr
 	body := struct {
 		Transaction SaveTransaction `json:"transaction"`
 	}{Transaction: tx}
-	if err := c.do(ctx, http.MethodPost, "/plans/"+planID+"/transactions", nil, body, &data); err != nil {
+	if err := c.do(ctx, http.MethodPost, planPath(planID, "transactions"), nil, body, &data); err != nil {
 		return Transaction{}, err
 	}
 	if data.Transaction == nil {
@@ -223,7 +223,7 @@ func (c *Client) UpdateTransactions(ctx context.Context, planID string, changes 
 	body := struct {
 		Transactions []SaveTransaction `json:"transactions"`
 	}{Transactions: changes}
-	if err := c.do(ctx, http.MethodPatch, "/plans/"+planID+"/transactions", nil, body, &data); err != nil {
+	if err := c.do(ctx, http.MethodPatch, planPath(planID, "transactions"), nil, body, &data); err != nil {
 		return nil, err
 	}
 	return data.Transactions, nil
@@ -234,7 +234,7 @@ func (c *Client) DeleteTransaction(ctx context.Context, planID, transactionID st
 	var data struct {
 		Transaction *Transaction `json:"transaction"`
 	}
-	if err := c.do(ctx, http.MethodDelete, "/plans/"+planID+"/transactions/"+transactionID, nil, nil, &data); err != nil {
+	if err := c.do(ctx, http.MethodDelete, planPath(planID, "transactions", transactionID), nil, nil, &data); err != nil {
 		return Transaction{}, err
 	}
 	if data.Transaction == nil {
@@ -249,7 +249,7 @@ func (c *Client) ImportTransactions(ctx context.Context, planID string) ([]strin
 	var data struct {
 		TransactionIDs *[]string `json:"transaction_ids"`
 	}
-	if err := c.do(ctx, http.MethodPost, "/plans/"+planID+"/transactions/import", nil, nil, &data); err != nil {
+	if err := c.do(ctx, http.MethodPost, planPath(planID, "transactions", "import"), nil, nil, &data); err != nil {
 		return nil, err
 	}
 	if data.TransactionIDs == nil {

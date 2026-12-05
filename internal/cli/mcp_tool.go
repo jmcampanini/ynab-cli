@@ -292,7 +292,7 @@ func (splitLinesValue) schema() *jsonschema.Schema {
 		Items: &jsonschema.Schema{
 			Type: "object",
 			Properties: map[string]*jsonschema.Schema{
-				"category": {Type: "string", Description: `Category ID, exact name, or "Group: Name"`},
+				"category": {Type: "string", MinLength: new(1), Pattern: "^[^=]*$", Description: `Category ID, exact name, or "Group: Name"; a name containing = must be given by ID`},
 				"amount":   {Type: "number", Description: "Line amount in currency units, outflows negative"},
 				"memo":     {Type: "string", Description: "Line memo"},
 			},

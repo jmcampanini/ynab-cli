@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/url"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,7 +33,21 @@ const (
 	// errAPI: the YNAB API failed, refused the request, or could not be
 	// reached.
 	errAPI = "api_error"
+	// errInternal: the server failed while running the command; a write
+	// may or may not have been applied.
+	errInternal = "internal_error"
 )
+
+// commandPanic is a command that panicked, kept with its stack for the
+// server's log.
+type commandPanic struct {
+	value any
+	stack []byte
+}
+
+func (p *commandPanic) Error() string {
+	return fmt.Sprintf("the server failed while running the command (%v); a write may or may not have been applied: read the records it would change before retrying", p.value)
+}
 
 // mcpResult is a tool's structured result. Field order puts the summary
 // and notices ahead of the records, so a client that cuts the middle of a
@@ -148,8 +163,15 @@ type mcpRun struct {
 
 // execute runs the command line on a command tree of its own, so calls
 // running at the same time share no flags, buffers, or state.
-func execute(ctx context.Context, deps dependencies, args []string) *mcpRun {
-	run := &mcpRun{}
+func execute(ctx context.Context, deps dependencies, args []string) (run *mcpRun) {
+	run = &mcpRun{}
+	// A panic in one command must not take down the server and every
+	// other call with it.
+	defer func() {
+		if value := recover(); value != nil {
+			run.err = &commandPanic{value: value, stack: debug.Stack()}
+		}
+	}()
 	root := newRoot(deps)
 	root.SetArgs(args)
 	root.SetIn(bytes.NewReader(nil))
@@ -166,14 +188,10 @@ func (s mcpSpec) result(call mcpCall, run *mcpRun) *mcp.CallToolResult {
 	records, hasMore, parseErr := s.records(run.stdout.Bytes())
 	notices := run.notices()
 	if run.err != nil {
-		text := fmt.Sprintf("%s: %s", errorCategory(run.err), s.argumentWords(s.toolCalls(run.err.Error())))
-		if len(records) > 0 && parseErr == nil {
-			text += "\nRecords the command applied before the failure:\n" + compactJSON(records)
+		if parseErr != nil {
+			records = nil
 		}
-		for _, notice := range notices {
-			text += "\nNotice: " + notice
-		}
-		return errorResult(text)
+		return errorResult(failureText(fmt.Sprintf("%s: %s", errorCategory(run.err), s.argumentWords(s.toolCalls(run.err.Error()))), records, notices))
 	}
 	if parseErr != nil {
 		return errorResult(fmt.Sprintf("%s: the command's output could not be read: %v", errRejected, parseErr))
@@ -219,6 +237,33 @@ func (s mcpSpec) briefRecords(records []json.RawMessage) ([]json.RawMessage, err
 		}
 	}
 	return brief, nil
+}
+
+// failureText is a failed call's text: the error, the records a partial
+// write applied before the failure, and the notices. Past mcpTextBudget it
+// keeps the error and notices whole and as many records as fit, and names
+// the first records it leaves out by ID.
+func failureText(head string, records []json.RawMessage, notices []string) string {
+	compose := func(kept int) string {
+		text := head
+		if kept > 0 {
+			text += "\nRecords the command applied before the failure:\n" + compactJSON(records[:kept])
+		}
+		if kept < len(records) {
+			omitted := recordIDs(records[kept:])
+			text += fmt.Sprintf("\n%d more applied records are left out to stay under %d bytes; the first IDs: %s. The get and list tools show them as stored.",
+				len(records)-kept, mcpTextBudget, strings.Join(omitted[:min(len(omitted), omittedIDLimit)], " "))
+		}
+		for _, notice := range notices {
+			text += "\nNotice: " + notice
+		}
+		return text
+	}
+	text := compose(len(records))
+	for kept := len(records) - 1; kept >= 0 && len(text) > mcpTextBudget; kept-- {
+		text = compose(kept)
+	}
+	return text
 }
 
 // omittedIDLimit is the most ids a text copy lists for the records it
@@ -393,7 +438,10 @@ func errorCategory(err error) string {
 	var apiErr *ynab.Error
 	var urlErr *url.Error
 	var unknown *ynab.OutcomeUnknownError
+	var panicked *commandPanic
 	switch {
+	case errors.As(err, &panicked):
+		return errInternal
 	case status.Code(err) == status.ExitUsage:
 		return errInvalidArguments
 	case errors.As(err, &apiErr), errors.As(err, &urlErr), errors.As(err, &unknown):

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -269,5 +270,48 @@ func TestCommandLinesInMessagesBecomeToolCalls(t *testing.T) {
 	plain := "no money moved: ready to assign has $5.00"
 	if got := fund.toolCalls(plain); got != plain {
 		t.Errorf("toolCalls(%q) = %q", plain, got)
+	}
+}
+
+// TestAPanickingCommandBecomesAnErrorResult runs plans_status with no
+// clock, so the command panics, and checks that the call returns an
+// internal_error result, logs the stack, and leaves the server serving.
+func TestAPanickingCommandBecomesAnErrorResult(t *testing.T) {
+	var log bytes.Buffer
+	s := &mcpServer{deps: dependencies{}, log: &callLog{w: &log}}
+	status := compiledTool(t, "plans status")
+	request := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "plans_status", Arguments: json.RawMessage(`{}`)}}
+	for range 2 {
+		result, err := s.handler(status)(t.Context(), request)
+		if err != nil || !result.IsError {
+			t.Fatalf("result = %+v, %v; want an error result", result, err)
+		}
+		if text := result.Content[0].(*mcp.TextContent).Text; !strings.HasPrefix(text, "internal_error: the server failed while running the command") {
+			t.Errorf("text = %q", text)
+		}
+	}
+	if !strings.Contains(log.String(), "plans_status panicked:") || !strings.Contains(log.String(), "goroutine") {
+		t.Errorf("log lacks the panic and its stack:\n%s", log.String())
+	}
+}
+
+// TestAFailedBulkWriteKeepsItsTextUnderTheBudget checks that a partial
+// write's failure keeps its error and notices whole, cuts the applied
+// records to fit, and names the first ones it leaves out.
+func TestAFailedBulkWriteKeepsItsTextUnderTheBudget(t *testing.T) {
+	update := compiledTool(t, "transactions update")
+	run := &mcpRun{err: status.CommandFailure(errors.New("batch 2 of 2 failed after 100 transactions were applied: boom"))}
+	for i := range 100 {
+		fmt.Fprintf(&run.stdout, `{"id":"t%03d","memo":%q}`+"\n", i, strings.Repeat("m", 300))
+	}
+	run.stderr.WriteString("batch 1 of 2: 100 transactions\n")
+	text := update.result(mcpCall{}, run).Content[0].(*mcp.TextContent).Text
+	if len(text) > mcpTextBudget || !strings.HasPrefix(text, "rejected: batch 2 of 2 failed") || !strings.HasSuffix(text, "\nNotice: batch 1 of 2: 100 transactions") {
+		t.Fatalf("text of %d bytes:\n%.300s", len(text), text)
+	}
+	_, rest, _ := strings.Cut(text, "the first IDs: ")
+	first, _, _ := strings.Cut(rest, " ")
+	if !strings.Contains(text, "more applied records are left out") || !strings.HasPrefix(first, "t0") || strings.Contains(text, `"id":"`+first+`"`) {
+		t.Errorf("text does not name the first record it leaves out (%q):\n%.400s", first, text)
 	}
 }

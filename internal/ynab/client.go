@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -52,6 +53,9 @@ func (c *Client) getQuery(ctx context.Context, path string, query url.Values, ou
 // non-nil body is sent as JSON. Any 2xx status is a success; the API
 // answers some creates with 200 and others with 201.
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body, out any) error {
+	if strings.Contains(path, "//") || strings.HasSuffix(path, "/") {
+		return fmt.Errorf("request %s names an empty ID", path)
+	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
@@ -111,6 +115,25 @@ func (c *Client) Raw(ctx context.Context, method, path string, body []byte) (Raw
 		return RawResponse{}, fmt.Errorf("read response from %s: %w", path, err)
 	}
 	return RawResponse{Body: read, Status: response.StatusCode}, nil
+}
+
+// planPath is the path of a plan's resource: "/plans/", the plan ID, then
+// each segment, every one escaped so an ID can neither add a segment, a
+// query, or a dot segment, nor be read as anything but one segment. An
+// empty segment stays empty, which do refuses.
+func planPath(planID string, segments ...string) string {
+	var path strings.Builder
+	path.WriteString("/plans")
+	for _, segment := range append([]string{planID}, segments...) {
+		path.WriteByte('/')
+		switch segment {
+		case ".", "..":
+			path.WriteString(strings.ReplaceAll(segment, ".", "%2E"))
+		default:
+			path.WriteString(url.PathEscape(segment))
+		}
+	}
+	return path.String()
 }
 
 // URL returns the absolute URL a path relative to the API root resolves to.

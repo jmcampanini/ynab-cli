@@ -24,6 +24,9 @@ one object.
   ynab scheduled get 7a3e... --jsonl`,
 		Args: cobra.ExactArgs(1),
 		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if err := requireIDs(args); err != nil {
+				return err
+			}
 			loaded, client, err := a.connect(cmd)
 			if err != nil {
 				return err

@@ -32,6 +32,9 @@ listing with --all-unapproved, then one bulk update per 100 transactions.
     | xargs ynab transactions approve --allow-writes`,
 		Args: cobra.ArbitraryArgs,
 		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if err := requireIDs(args); err != nil {
+				return err
+			}
 			if err := oneOfIDsOrAll(args, "all-unapproved", allUnapproved); err != nil {
 				return err
 			}

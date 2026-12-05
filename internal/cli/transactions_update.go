@@ -24,17 +24,18 @@ values. The flags are those of 'transactions create': --account, --date,
 clears it), --cleared, --approved (or --approved=false), and --flag (none
 removes the flag).
 
---split CATEGORY=AMOUNT[:memo], repeated, turns one transaction that is
-not a split into one, keeping its ID, cleared state, and approval. The
-lines must total its amount, or --amount when given, and --category is
-refused. The API cannot change a split's lines once it exists, and
-refuses a split on a tracking account or on a transfer between plan
-accounts. --split reads the transaction first. There is no --import-id,
-because the API treats it as a way to name a transaction rather than a
-field to set. Bulk updates reject changes to a split's date or amount;
---category is ignored. Dry runs reject those date and amount changes
-too. --transfer-to with --category is refused when the transaction and
-the target are both plan accounts.
+--split CATEGORY=AMOUNT[:memo], given two or more times as for
+'transactions create', turns one transaction that is not a split into
+one, keeping its ID, cleared state, and approval. The lines must total
+its amount, or --amount when given, and --category is refused. The API
+cannot change a split's lines once it exists, and refuses a split on a
+tracking account or on a transfer between plan accounts. --split reads
+the transaction first. There is no --import-id, because the API treats
+it as a way to name a transaction rather than a field to set. Bulk
+updates reject changes to a split's date or amount; --category is
+ignored. Dry runs reject those date and amount changes too.
+--transfer-to with --category is refused when the transaction and the
+target are both plan accounts.
 
 Requests: the plans endpoint, the accounts endpoint, the payees endpoint
 with --payee, the categories endpoint with --category, then one bulk
@@ -48,6 +49,9 @@ each transaction's account.
   ynab transactions update 7a3e... --cleared reconciled --allow-writes`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if err := requireIDs(args); err != nil {
+				return err
+			}
 			if !fields.given(cmd) && len(splits) == 0 {
 				return errors.New("give at least one field flag to change")
 			}

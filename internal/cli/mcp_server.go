@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -95,8 +96,13 @@ func (s *mcpServer) handler(spec mcpSpec) mcp.ToolHandler {
 			s.log.call(request, start, result)
 			return result, nil
 		}
-		result := spec.result(call, execute(ctx, s.deps, call.args))
+		run := execute(ctx, s.deps, call.args)
+		result := spec.result(call, run)
 		s.log.call(request, start, result)
+		var panicked *commandPanic
+		if errors.As(run.err, &panicked) {
+			s.log.write(fmt.Sprintf("%s panicked: %v\n%s", request.Params.Name, panicked.value, panicked.stack))
+		}
 		return result, nil
 	}
 }
@@ -105,6 +111,12 @@ func (s *mcpServer) handler(spec mcpSpec) mcp.ToolHandler {
 type callLog struct {
 	mu sync.Mutex
 	w  io.Writer
+}
+
+func (l *callLog) write(text string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, _ = fmt.Fprintln(l.w, strings.TrimRight(text, "\n"))
 }
 
 func (l *callLog) call(request *mcp.CallToolRequest, start time.Time, result *mcp.CallToolResult) {
@@ -142,8 +154,9 @@ Errors set isError, and their text starts with a category:
 - %s: fix the arguments and call again; nothing was sent.
 - %s: the request was refused, such as a name that matches nothing or a write its checks stopped; the message says what changed (usually nothing) and what to do instead.
 - %s: the YNAB API failed or refused the request; the message says whether to retry. When it says the outcome is unknown, a write may have been applied: read the records it would change with a get or list tool before retrying.
+- %s: the server failed while running the tool; a write may have been applied, so read before retrying.
 A write that fails partway lists what it applied; a month write also gives the tool calls that reverse it.`,
-		plan.Name, currency, plan.ID, mcpTextBudget, errInvalidArguments, errRejected, errAPI)
+		plan.Name, currency, plan.ID, mcpTextBudget, errInvalidArguments, errRejected, errAPI, errInternal)
 }
 
 // mcpHandler serves the MCP endpoint statelessly: every POST carries one

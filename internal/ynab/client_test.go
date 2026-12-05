@@ -199,3 +199,27 @@ func TestAWriteWithoutAnAnswerHasAnUnknownOutcome(t *testing.T) {
 		t.Errorf("write that never connected = %v, want an ordinary failure", err)
 	}
 }
+
+// TestIDsStayOnePathSegment checks that an ID cannot add a query, a
+// segment, or a dot segment to a request path, and that an empty ID is
+// refused before any request.
+func TestIDsStayOnePathSegment(t *testing.T) {
+	var seen http.Request
+	client := serve(t, http.StatusOK, `{"data":{"transaction":{"id":"x"}}}`, &seen)
+	for id, want := range map[string]string{
+		"x?y=1":       "/plans/p1/transactions/x%3Fy=1",
+		"../../p2/tx": "/plans/p1/transactions/..%2F..%2Fp2%2Ftx",
+		"..":          "/plans/p1/transactions/%2E%2E",
+	} {
+		if _, err := client.Transaction(t.Context(), "p1", id); err != nil {
+			t.Fatal(err)
+		}
+		if got := seen.URL.EscapedPath(); got != want || seen.URL.RawQuery != "" {
+			t.Errorf("Transaction(%q) requested %s?%s, want %s", id, got, seen.URL.RawQuery, want)
+		}
+	}
+	seen = http.Request{}
+	if _, err := client.Transaction(t.Context(), "p1", ""); err == nil || seen.URL != nil {
+		t.Errorf("an empty ID = %v and requested %v, want a refusal before any request", err, seen.URL)
+	}
+}

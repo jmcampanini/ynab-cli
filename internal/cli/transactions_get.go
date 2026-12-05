@@ -24,6 +24,9 @@ names transfer targets), then the transaction.
   ynab transactions get 7a3e... --jsonl | jq .subtransactions`,
 		Args: cobra.ExactArgs(1),
 		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if err := requireIDs(args); err != nil {
+				return err
+			}
 			loaded, client, err := a.connect(cmd)
 			if err != nil {
 				return err

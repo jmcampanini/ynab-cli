@@ -34,6 +34,9 @@ bulk update per 100 transactions.
   ynab transactions categorize --all-uncategorized --category "Fun: Misc"`,
 		Args: cobra.ArbitraryArgs,
 		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if err := requireIDs(args); err != nil {
+				return err
+			}
 			if err := oneOfIDsOrAll(args, "all-uncategorized", allUncategorized); err != nil {
 				return err
 			}

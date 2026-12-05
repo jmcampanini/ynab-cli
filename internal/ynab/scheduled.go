@@ -46,7 +46,7 @@ func (c *Client) ScheduledTransactions(ctx context.Context, planID string) ([]Sc
 	var data struct {
 		ScheduledTransactions []ScheduledTransaction `json:"scheduled_transactions"`
 	}
-	if err := c.get(ctx, "/plans/"+planID+"/scheduled_transactions", &data); err != nil {
+	if err := c.get(ctx, planPath(planID, "scheduled_transactions"), &data); err != nil {
 		return nil, err
 	}
 	return data.ScheduledTransactions, nil
@@ -57,7 +57,7 @@ func (c *Client) ScheduledTransaction(ctx context.Context, planID, scheduledID s
 	var data struct {
 		ScheduledTransaction ScheduledTransaction `json:"scheduled_transaction"`
 	}
-	if err := c.get(ctx, "/plans/"+planID+"/scheduled_transactions/"+scheduledID, &data); err != nil {
+	if err := c.get(ctx, planPath(planID, "scheduled_transactions", scheduledID), &data); err != nil {
 		return ScheduledTransaction{}, err
 	}
 	return data.ScheduledTransaction, nil

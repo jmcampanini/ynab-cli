@@ -147,6 +147,12 @@ func newMCPSpec(cmd *cobra.Command, meta mcpTool) (mcpSpec, error) {
 		if operand.many {
 			schema.MinItems = new(1)
 		}
+		// An operand names something, so it is never empty.
+		for _, text := range []*jsonschema.Schema{schema, schema.Items} {
+			if text != nil && text.Type == "string" && text.MinLength == nil {
+				text.MinLength = new(1)
+			}
+		}
 		schema.Description = operand.description
 		if !operand.optional {
 			required = append(required, operand.name)

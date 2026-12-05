@@ -28,6 +28,9 @@ update per 100 transactions.
   ynab transactions flag --flag none 7a3e... 9c1d... --allow-writes`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if err := requireIDs(args); err != nil {
+				return err
+			}
 			s, err := a.openTransactionWrite(cmd, dryRun)
 			if err != nil {
 				return err

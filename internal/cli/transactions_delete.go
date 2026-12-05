@@ -42,6 +42,9 @@ check or repair totals.
   ynab transactions delete 7a3e... --allow-writes --jsonl >> deleted.jsonl`,
 		Args: cobra.ExactArgs(1),
 		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if err := requireIDs(args); err != nil {
+				return err
+			}
 			s, err := a.openTransactionWrite(cmd, dryRun)
 			if err != nil {
 				return err

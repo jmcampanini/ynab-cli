@@ -31,7 +31,7 @@ func (c *Client) Accounts(ctx context.Context, planID string) ([]Account, error)
 	var data struct {
 		Accounts []Account `json:"accounts"`
 	}
-	if err := c.get(ctx, "/plans/"+planID+"/accounts", &data); err != nil {
+	if err := c.get(ctx, planPath(planID, "accounts"), &data); err != nil {
 		return nil, err
 	}
 	return data.Accounts, nil
@@ -55,7 +55,7 @@ func (c *Client) CreateAccount(ctx context.Context, planID string, account SaveA
 	body := struct {
 		Account SaveAccount `json:"account"`
 	}{Account: account}
-	if err := c.do(ctx, http.MethodPost, "/plans/"+planID+"/accounts", nil, body, &data); err != nil {
+	if err := c.do(ctx, http.MethodPost, planPath(planID, "accounts"), nil, body, &data); err != nil {
 		return Account{}, err
 	}
 	if data.Account == nil {

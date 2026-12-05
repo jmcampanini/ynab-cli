@@ -35,8 +35,13 @@ func parseSplit(text string) (splitLine, error) {
 	return splitLine{amount: amount, category: category, memo: memo}, nil
 }
 
-// parseSplits parses every --split value.
+// parseSplits parses every --split value. A split has two lines or more:
+// one line would only lock a single category into a split whose lines
+// the API can never change.
 func parseSplits(texts []string) ([]splitLine, error) {
+	if len(texts) == 1 {
+		return nil, errors.New("a split needs two or more --split lines; for one category, use --category")
+	}
 	lines := make([]splitLine, len(texts))
 	for i, text := range texts {
 		var err error
@@ -72,9 +77,10 @@ transaction of the account, and the error names that transaction, so a
 create retried after an uncertain result never records it twice.
 'transactions list --import-id' also finds it.
 
---split CATEGORY=AMOUNT[:memo] may repeat to create a split; the amounts
-must sum to --amount and --category is then refused. The API cannot
-change the lines of a split once it exists.
+--split CATEGORY=AMOUNT[:memo], given two or more times, creates a split;
+the amounts must sum to --amount and --category is then refused. The
+category ends at the first =, so a category whose name holds = is named
+by ID. The API cannot change the lines of a split once it exists.
 
 Requests: the plans endpoint, the accounts endpoint, the payees endpoint
 with --payee, the categories endpoint with --category or --split, then

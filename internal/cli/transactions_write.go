@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jmcampanini/ynab-cli/internal/dates"
@@ -630,6 +631,9 @@ func (o *clearedStateOptions) bind(cmd *cobra.Command) {
 // transaction without --force.
 func (a *app) setClearedState(verb, state string, options *clearedStateOptions) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
+		if err := requireIDs(args); err != nil {
+			return err
+		}
 		s, err := a.openTransactionWrite(cmd, options.dryRun)
 		if err != nil {
 			return err
@@ -643,4 +647,13 @@ func (a *app) setClearedState(verb, state string, options *clearedStateOptions) 
 		}
 		return s.bulk(cmd, options.output, bulkWrite{base: verb, change: ynab.SaveTransaction{Cleared: state}, check: check, ids: args, past: state})
 	}
+}
+
+// requireIDs refuses an empty ID operand, which the API would otherwise
+// read as no ID at all and answer for a whole collection.
+func requireIDs(ids []string) error {
+	if slices.Contains(ids, "") {
+		return errors.New("an ID is empty; give each ID in full")
+	}
+	return nil
 }
