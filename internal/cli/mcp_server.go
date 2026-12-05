@@ -63,7 +63,10 @@ func newMCPServer(deps dependencies, plan ynab.Plan, configPath string, log io.W
 	if err != nil {
 		return nil, err
 	}
-	deps.plan = &plan
+	// Commands reuse only what resolving the plan gives them and what
+	// never changes: the ID, name, first month, and currency. Anything a
+	// command prints about the plan itself is read fresh.
+	deps.plan = &ynab.Plan{ID: plan.ID, Name: plan.Name, FirstMonth: plan.FirstMonth, CurrencyFormat: plan.CurrencyFormat}
 	s := &mcpServer{deps: deps, fixed: []string{"--plan=" + plan.ID}, log: &callLog{w: log}}
 	if configPath != "" {
 		s.fixed = append(s.fixed, "--config="+configPath)

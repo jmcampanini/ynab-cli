@@ -12,6 +12,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -33,7 +34,8 @@ import (
 //   - The command line resolves the plan with GET /v1/plans before its
 //     requests; the server resolved it once at start. So the command's
 //     log must be the call's log after one leading GET /v1/plans, except
-//     for plans_list, whose records come from that endpoint.
+//     for plans_list and plans_get, whose records come from that endpoint
+//     and are read fresh on every call.
 //   - A listing tool leaves out the record fields its metadata lists as
 //     brief. The call's records must equal the command's with exactly
 //     those fields removed and the rest in the same order.
@@ -202,6 +204,11 @@ var diffCases = []diffCase{
 	{tool: "payees_list", args: `{"unused":true}`, cli: []string{"payees", "list", "--unused", "--limit", "40"}},
 	{tool: "payees_list", args: `{"limit":5,"offset":5}`, cli: []string{"payees", "list", "--limit", "10"}, skip: 5},
 	{tool: "payees_list", args: `{"all":true}`, cli: []string{"payees", "list", "--all"}},
+	{tool: "payees_list", args: `{}`, cli: []string{"payees", "list", "--limit", "40"}},
+	{tool: "payees_list", args: `{"limit":5,"offset":10}`, cli: []string{"payees", "list", "--limit", "15"}, skip: 10},
+	{tool: "categories_list", args: `{"limit":3,"offset":3}`, cli: []string{"categories", "list", "--limit", "6"}, skip: 3},
+	{tool: "scheduled_list", args: `{"limit":1}`, cli: []string{"scheduled", "list", "--limit", "1"}},
+	{tool: "months_list", args: `{"limit":0}`, cli: []string{"months", "list", "--limit", "0"}},
 	{tool: "payees_get", args: `{"payee":"transfer : savings"}`, cli: []string{"payees", "get", "transfer : savings"}},
 	{tool: "payees_get", args: `{"payee":"Costco"}`, cli: []string{"payees", "get", "Costco"}},
 	{tool: "payees_get", args: `{"payee":"Costko"}`, cli: []string{"payees", "get", "Costko"}, wantError: `rejected: payee "Costko" not found; closest names: "Costco", "Petco", "Venmo", "Comcast", "Chevron"`},
@@ -604,6 +611,12 @@ func (f *diffFixture) compare(t *testing.T, c diffCase) (string, int) {
 		if got.Matched == nil || note.matched == nil || *got.Matched != *note.matched || got.Returned == nil || *got.Returned != len(got.Records) {
 			t.Errorf("matched %v and returned %v; the command matched %v and the call returned %d records", got.Matched, got.Returned, note.matched, len(got.Records))
 		}
+		// A listing's summary counts every match, not the page.
+		if count, _, ok := strings.Cut(got.Summary, " "); ok && c.tool != "reports_funding" && got.Matched != nil {
+			if n, err := strconv.Atoi(count); err == nil && n != *got.Matched {
+				t.Errorf("summary %q counts %d, but %d matched", got.Summary, n, *got.Matched)
+			}
+		}
 		var envelope struct {
 			HasMore bool `json:"hasMore"`
 		}
@@ -647,7 +660,7 @@ func (f *diffFixture) compare(t *testing.T, c diffCase) (string, int) {
 func (f *diffFixture) compareRequests(t *testing.T, tool string, call, command []loggedCall) int {
 	t.Helper()
 	isPlans := func(r loggedCall) bool { return r.Method == http.MethodGet && r.Path == "/v1/plans" }
-	if tool != "plans_list" && len(command) > 0 {
+	if tool != "plans_list" && tool != "plans_get" && len(command) > 0 {
 		if slices.ContainsFunc(call, isPlans) {
 			t.Errorf("the call asked the plans endpoint; the server resolved the plan at start")
 		}

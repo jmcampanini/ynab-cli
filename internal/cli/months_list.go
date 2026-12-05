@@ -42,6 +42,8 @@ the plans endpoint, then the months endpoint.
 				records[i] = newMonthRecord(month)
 			}
 
+			summary := render.CountNoun(len(records), "month", "months")
+			noteSummary(cmd, summary)
 			records = limitRecords(&output, records)
 			out := cmd.OutOrStdout()
 			if output.machine() {
@@ -64,7 +66,7 @@ the plans endpoint, then the months endpoint.
 			if err := render.Table(out, columns, rows); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(out, render.CountNoun(len(records), "month", "months"))
+			_, err = fmt.Fprintln(out, summary)
 			return err
 		}),
 	}

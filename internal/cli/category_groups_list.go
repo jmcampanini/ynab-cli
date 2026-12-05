@@ -49,8 +49,8 @@ Two requests: the plans endpoint, then the categories endpoint.
 				records = append(records, newCategoryGroupRecord(group, includeHidden))
 			}
 
-			records = limitRecords(&output, records)
 			summary := render.CountNoun(len(records), "group", "groups")
+			records = limitRecords(&output, records)
 			if hiddenOut > 0 {
 				summary += fmt.Sprintf(", %d hidden not shown", hiddenOut)
 			}

@@ -43,6 +43,8 @@ value for plan. One request to the plans endpoint.
 				records[i] = newPlanRecord(plan, configured[plan.ID])
 			}
 
+			summary := render.CountNoun(len(records), "plan", "plans")
+			noteSummary(cmd, summary)
 			records = limitRecords(&output, records)
 			out := cmd.OutOrStdout()
 			if output.machine() {
@@ -60,7 +62,7 @@ value for plan. One request to the plans endpoint.
 			if err := render.Table(out, columns, rows); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(out, render.CountNoun(len(records), "plan", "plans"))
+			_, err = fmt.Fprintln(out, summary)
 			return err
 		}),
 	}

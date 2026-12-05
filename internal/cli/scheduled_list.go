@@ -74,6 +74,8 @@ lines as compact JSON in the subtransactions cell.
 				records[i] = newScheduledRecord(entry, names)
 			}
 
+			summary := render.CountNoun(len(records), "scheduled transaction", "scheduled transactions")
+			noteSummary(cmd, summary)
 			records = limitRecords(&output, records)
 			out := cmd.OutOrStdout()
 			if output.machine() {
@@ -82,7 +84,7 @@ lines as compact JSON in the subtransactions cell.
 			if err := render.Table(out, scheduledColumns, scheduledRows(records, plan.CurrencyFormat)); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(out, render.CountNoun(len(records), "scheduled transaction", "scheduled transactions"))
+			_, err = fmt.Fprintln(out, summary)
 			return err
 		}),
 	}

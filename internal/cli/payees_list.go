@@ -63,11 +63,11 @@ consulted.
 				records = append(records, newPayeeRecord(payee, names))
 			}
 
-			records = limitRecords(&output, records)
 			summary := render.CountNoun(len(records), "payee", "payees")
 			if unused {
 				summary = render.CountNoun(len(records), "unused payee", "unused payees")
 			}
+			records = limitRecords(&output, records)
 			noteSummary(cmd, summary)
 			out := cmd.OutOrStdout()
 			if output.machine() {

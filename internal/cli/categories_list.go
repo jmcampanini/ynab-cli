@@ -68,9 +68,10 @@ month. With --month, a third request fetches that month.
 			}
 
 			a.warnFutureRefill(cmd, listing.Records(), plan.CurrencyFormat)
+			summary := listing.Summary()
 			records := limitRecords(&output, listing.Records())
 			listing = listing.First(len(records))
-			noteSummary(cmd, listing.Summary())
+			noteSummary(cmd, summary)
 			out := cmd.OutOrStdout()
 			if output.machine() {
 				return writeRecords(out, output, records)
@@ -78,7 +79,7 @@ month. With --month, a third request fetches that month.
 			if err := render.Table(out, categoryview.Columns, listing.Rows(plan.CurrencyFormat, a.palette(cmd))); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(out, listing.Summary())
+			_, err = fmt.Fprintln(out, summary)
 			return err
 		}),
 	}

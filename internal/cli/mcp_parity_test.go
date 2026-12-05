@@ -395,3 +395,28 @@ func TestLargeResultsKeepTheirTextUnderTheBudget(t *testing.T) {
 		t.Errorf("the page at nextOffset starts with %s, want %s", second.Records[0], full.Records[next.NextOffset])
 	}
 }
+
+// TestPlansGetReadsThePlanFresh checks that plans_get reports the plan as
+// it is after a write, not as it was when the server started.
+func TestPlansGetReadsThePlanFresh(t *testing.T) {
+	f := newMCPFixture(t, "")
+	modified := func() string {
+		t.Helper()
+		var got struct {
+			Records []struct {
+				LastModifiedOn string `json:"last_modified_on"`
+			} `json:"records"`
+		}
+		if err := json.Unmarshal([]byte(resultText(t, f.call(t, "plans_get", `{}`))), &got); err != nil || len(got.Records) != 1 {
+			t.Fatalf("plans_get: %v %+v", err, got)
+		}
+		return got.Records[0].LastModifiedOn
+	}
+	before := modified()
+	if result := f.call(t, "payees_create", `{"name":"Fresh Plan Check"}`); result.IsError {
+		t.Fatal(resultText(t, result))
+	}
+	if after := modified(); after == before {
+		t.Errorf("plans_get still reports last_modified_on %s after a write", after)
+	}
+}

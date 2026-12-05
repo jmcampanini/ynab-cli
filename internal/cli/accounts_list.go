@@ -51,8 +51,8 @@ color is on. Two requests: the plans endpoint, then the accounts endpoint.
 				records = append(records, newAccountRecord(account))
 			}
 
-			records = limitRecords(&output, records)
 			summary := render.CountNoun(len(records), "account", "accounts")
+			records = limitRecords(&output, records)
 			if hidden > 0 {
 				summary += fmt.Sprintf(", %d closed hidden", hidden)
 			}

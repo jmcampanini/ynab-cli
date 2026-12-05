@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"reflect"
 	"time"
 
@@ -25,7 +26,9 @@ One request to the plans endpoint. --jsonl prints one object.
 			if err != nil {
 				return err
 			}
-			plan, err := a.plan(cmd.Context(), client, loaded.Config)
+			// The plan is printed, so it is always read fresh, never from
+			// the copy a server resolved at start.
+			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}

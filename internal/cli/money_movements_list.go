@@ -63,6 +63,8 @@ categories), then the money movements endpoint.
 				records[i] = newMoneyMovementRecord(movement, categories)
 			}
 
+			summary := render.CountNoun(len(records), "money movement", "money movements")
+			noteSummary(cmd, summary)
 			records = limitRecords(&output, records)
 			out := cmd.OutOrStdout()
 			if output.machine() {
@@ -79,7 +81,7 @@ categories), then the money movements endpoint.
 			if err := render.Table(out, columns, rows); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(out, render.CountNoun(len(records), "money movement", "money movements"))
+			_, err = fmt.Fprintln(out, summary)
 			return err
 		}),
 	}
