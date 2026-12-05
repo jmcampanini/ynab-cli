@@ -66,7 +66,7 @@ func (s mcpSpec) commandLine(raw json.RawMessage, server []string) (mcpCall, err
 		maps.DeleteFunc(object, func(_ string, value any) bool { return value == nil })
 	}
 	if err := s.input.Validate(instance); err != nil {
-		return mcpCall{}, errors.New(strings.TrimPrefix(err.Error(), "validating root: "))
+		return mcpCall{}, errors.New(validationWords.Replace(schemaNumber.ReplaceAllString(err.Error(), "$1")))
 	}
 	var given map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &given); err != nil {
@@ -239,7 +239,12 @@ func errorCategory(err error) string {
 }
 
 var (
-	flagMention = regexp.MustCompile(`--[a-z][a-z0-9-]*`)
+	// validationWords and schemaNumber turn the validator's message, such
+	// as "validating /properties/limit: minimum: -1/1 is less than
+	// 0.000000", into "limit: minimum: -1 is less than 0".
+	validationWords = strings.NewReplacer("validating root: ", "", "validating /properties/", "")
+	schemaNumber    = regexp.MustCompile(`(-?\d+)(?:/1|\.0+)\b`)
+	flagMention     = regexp.MustCompile(`--[a-z][a-z0-9-]*`)
 	// cliCommand matches a pasted ynab command line, such as the
 	// reversal a failed month write names, which must keep its flags.
 	cliCommand = regexp.MustCompile(`ynab [a-z][^&;]*`)

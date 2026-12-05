@@ -161,19 +161,21 @@ func TestInputSchemasCarryTheCommandsRules(t *testing.T) {
 }
 
 // TestInputSchemasRefuseMalformedArguments checks that the schema a
-// call is validated against rejects what the command could not take.
+// call is validated against rejects what the command could not take, in
+// words that name the argument.
 func TestInputSchemasRefuseMalformedArguments(t *testing.T) {
-	for path, args := range map[string]string{
-		"transactions create":  `{"account":"Checking","date":"today","amount":"-12.34"}`,
-		"transactions list":    `{"limit":-1}`,
-		"categories get":       `{}`,
-		"reports spending":     `{"by":"merchant"}`,
-		"transactions approve": `{"ids":[]}`,
-		"plans status":         `{"plan":"Household"}`,
-	} {
-		spec := compiledTool(t, path)
-		if _, err := spec.commandLine(json.RawMessage(args), nil); err == nil {
-			t.Errorf("%s accepted %s", path, args)
+	tests := []struct{ path, args, want string }{
+		{"transactions create", `{"account":"Checking","date":"today","amount":"-12.34"}`, `amount: type: -12.34 has type "string", want "number"`},
+		{"transactions list", `{"limit":-1}`, "limit: minimum: -1 is less than 0"},
+		{"categories get", `{}`, `required: missing properties: ["category"]`},
+		{"reports spending", `{"by":"merchant"}`, "by: enum: merchant does not equal any of: [category payee]"},
+		{"transactions approve", `{"ids":[]}`, "ids: minItems"},
+		{"plans status", `{"plan":"Household"}`, `unexpected additional properties ["plan"]`},
+	}
+	for _, test := range tests {
+		_, err := compiledTool(t, test.path).commandLine(json.RawMessage(test.args), nil)
+		if err == nil || !strings.HasPrefix(err.Error(), test.want) {
+			t.Errorf("%s %s: error %v, want one starting %q", test.path, test.args, err, test.want)
 		}
 	}
 }
