@@ -14,6 +14,9 @@ type Error struct {
 	ID     string
 	Name   string
 	Status int
+	// Resource names what a not-found request asked for, such as
+	// "transaction X"; empty when unknown.
+	Resource string `json:"-"`
 }
 
 // Error returns an actionable message for the error class, falling back to
@@ -29,6 +32,9 @@ func (e *Error) Error() string {
 	case http.StatusForbidden:
 		return "the API refused the request: " + detail + "; check the YNAB subscription and the token's access"
 	case http.StatusNotFound:
+		if e.Resource != "" {
+			return fmt.Sprintf("not found: %s (the API said %q)", e.Resource, strings.TrimSpace(detail))
+		}
 		return "not found: " + detail
 	case http.StatusConflict:
 		return "conflict: " + detail

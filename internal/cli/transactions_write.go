@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -655,11 +654,14 @@ func (a *app) setClearedState(verb, state string, options *clearedStateOptions) 
 	}
 }
 
-// requireIDs refuses an empty ID operand, which the API would otherwise
-// read as no ID at all and answer for a whole collection.
+// requireIDs refuses an ID operand that is empty, which the API would
+// read as no ID at all, or that is not an ID, such as ../x, before any
+// request.
 func requireIDs(ids []string) error {
-	if slices.Contains(ids, "") {
-		return errors.New("an ID is empty; give each ID in full")
+	for _, id := range ids {
+		if err := ynab.CheckID(id); err != nil {
+			return err
+		}
 	}
 	return nil
 }

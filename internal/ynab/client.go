@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // DefaultBaseURL is the production API root.
@@ -57,9 +58,10 @@ func (c *Client) getQuery(ctx context.Context, path string, query url.Values, ou
 // non-nil body is sent as JSON. Any 2xx status is a success; the API
 // answers some creates with 200 and others with 201.
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body, out any) error {
-	if strings.Contains(path, "//") || strings.HasSuffix(path, "/") {
-		return fmt.Errorf("request %s names an empty ID", path)
+	if err := checkPlanPath(path); err != nil {
+		return err
 	}
+	resource := resourceOf(path)
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
@@ -78,7 +80,12 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	defer func() { _ = response.Body.Close() }()
 
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return decodeError(response)
+		err := decodeError(response)
+		var apiErr *Error
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+			apiErr.Resource = resource
+		}
+		return err
 	}
 	var envelope struct {
 		Data json.RawMessage `json:"data"`
@@ -138,6 +145,82 @@ func planPath(planID string, segments ...string) string {
 		}
 	}
 	return path.String()
+}
+
+// CheckID refuses text that cannot be an ID in a request path: an empty
+// one, a dot segment, or one holding a character that a server could read
+// as a separator or decode into one, even escaped. The IDs the API gives,
+// UUIDs and a scheduled instance's UUID with a date suffix, pass.
+func CheckID(id string) error {
+	bad := func(r rune) bool {
+		return strings.ContainsRune(`/\?#%`, r) || unicode.IsSpace(r) || unicode.IsControl(r)
+	}
+	switch {
+	case id == "":
+		return errors.New("an ID is empty; give each ID in full")
+	case id == "." || id == ".." || strings.ContainsFunc(id, bad):
+		return fmt.Errorf("%q is not an ID; an ID has no /, \\, ?, #, %%, spaces, or control characters, and is not . or ..", id)
+	}
+	return nil
+}
+
+// checkPlanPath refuses a plan's resource path whose segments are not all
+// IDs, before any request, as a backstop for the commands' own checks.
+func checkPlanPath(path string) error {
+	rest, ok := strings.CutPrefix(path, "/plans/")
+	if !ok {
+		return nil
+	}
+	for _, segment := range strings.Split(rest, "/") {
+		id, err := url.PathUnescape(segment)
+		if err != nil {
+			id = segment
+		}
+		if err := CheckID(id); err != nil {
+			return fmt.Errorf("request %s: %w", path, err)
+		}
+	}
+	return nil
+}
+
+// resourceOf names what a plan's resource path asks for, such as
+// "transaction X" or "category C in month M", for a not-found error; the
+// API's own detail is often only "Resource not found". A path that ends
+// in a collection names the record that holds it.
+func resourceOf(path string) string {
+	rest, ok := strings.CutPrefix(path, "/plans/")
+	if !ok {
+		return ""
+	}
+	segments := strings.Split(rest, "/")
+	for i, segment := range segments {
+		if unescaped, err := url.PathUnescape(segment); err == nil {
+			segments[i] = unescaped
+		}
+	}
+	// segments are the plan ID, then collection and ID pairs.
+	pairs := [][2]string{{"plans", segments[0]}}
+	for i := 1; i+1 < len(segments); i += 2 {
+		pairs = append(pairs, [2]string{segments[i], segments[i+1]})
+	}
+	if len(pairs) > 1 {
+		pairs = pairs[1:]
+	}
+	var names []string
+	for i := len(pairs) - 1; i >= 0; i-- {
+		names = append(names, singular(pairs[i][0])+" "+pairs[i][1])
+	}
+	return strings.Join(names, " in ")
+}
+
+// singular is a collection's record kind, such as "scheduled transaction"
+// for scheduled_transactions.
+func singular(collection string) string {
+	kind := strings.ReplaceAll(collection, "_", " ")
+	if stem, ok := strings.CutSuffix(kind, "ies"); ok {
+		return stem + "y"
+	}
+	return strings.TrimSuffix(kind, "s")
 }
 
 // URL returns the absolute URL a path relative to the API root resolves to.

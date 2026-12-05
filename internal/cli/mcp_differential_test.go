@@ -287,7 +287,7 @@ var diffCases = []diffCase{
 	{tool: "scheduled_list", args: `{"limit":2,"offset":3}`, cli: []string{"scheduled", "list", "--limit", "5"}, skip: 3},
 	{tool: "scheduled_list", args: `{"all":true}`, cli: []string{"scheduled", "list", "--all"}},
 	{tool: "scheduled_get", args: `{"id":"` + rentDueID + `"}`, cli: []string{"scheduled", "get", rentDueID}},
-	{tool: "scheduled_get", args: `{"id":"00000008-0000-4000-8000-ffffffffffff"}`, cli: []string{"scheduled", "get", "00000008-0000-4000-8000-ffffffffffff"}, wantError: "api_error: not found: Scheduled transaction 00000008-0000-4000-8000-ffffffffffff not found"},
+	{tool: "scheduled_get", args: `{"id":"00000008-0000-4000-8000-ffffffffffff"}`, cli: []string{"scheduled", "get", "00000008-0000-4000-8000-ffffffffffff"}, wantError: `api_error: not found: scheduled transaction 00000008-0000-4000-8000-ffffffffffff (the API said "Scheduled transaction 00000008-0000-4000-8000-ffffffffffff not found")`},
 
 	{tool: "transactions_list", args: `{}`, cli: []string{"transactions", "list", "--limit", "40"}},
 	{tool: "transactions_list", args: `{"since":"2026-11-01","category":"Groceries","limit":3,"offset":2}`,
@@ -304,7 +304,7 @@ var diffCases = []diffCase{
 	{tool: "transactions_list", args: `{"payee":"Nobody Ever"}`, cli: []string{"transactions", "list", "--payee", "Nobody Ever"}, wantError: `rejected: payee "Nobody Ever" not found; closest names: "City Water", "Uber", "Old Gym", "Corner Deli", "Home Depot"`},
 	{tool: "transactions_get", args: `{"id":"` + amazonSplitID + `"}`, cli: []string{"transactions", "get", amazonSplitID}},
 	{tool: "transactions_get", args: `{"id":"` + steamID + `"}`, cli: []string{"transactions", "get", steamID}},
-	{tool: "transactions_get", args: `{"id":"` + missingID + `"}`, cli: []string{"transactions", "get", missingID}, wantError: "api_error: not found: Transaction 00000006-0000-4000-8000-ffffffffffff not found"},
+	{tool: "transactions_get", args: `{"id":"` + missingID + `"}`, cli: []string{"transactions", "get", missingID}, wantError: `api_error: not found: transaction 00000006-0000-4000-8000-ffffffffffff (the API said "Transaction 00000006-0000-4000-8000-ffffffffffff not found")`},
 	{tool: "transactions_review", args: `{}`, cli: []string{"transactions", "review", "--limit", "40"}},
 	{tool: "transactions_review", args: `{"limit":3,"offset":3}`, cli: []string{"transactions", "review", "--limit", "6"}, skip: 3},
 	{tool: "transactions_review", args: `{"all":true}`, cli: []string{"transactions", "review", "--all"}},
@@ -381,7 +381,7 @@ var diffCases = []diffCase{
 	{tool: "transactions_delete", args: `{"id":"` + amazonID + `","dry_run":true}`, cli: []string{"transactions", "delete", amazonID, "--dry-run"}},
 	{tool: "transactions_delete", args: `{"id":"` + amazonID + `"}`, cli: []string{"transactions", "delete", amazonID}},
 	{tool: "transactions_delete", args: `{"id":"` + amazonSplitID + `"}`, cli: []string{"transactions", "delete", amazonSplitID}},
-	{tool: "transactions_delete", args: `{"id":"` + missingID + `"}`, cli: []string{"transactions", "delete", missingID}, wantError: "api_error: not found: Transaction 00000006-0000-4000-8000-ffffffffffff not found"},
+	{tool: "transactions_delete", args: `{"id":"` + missingID + `"}`, cli: []string{"transactions", "delete", missingID}, wantError: `api_error: not found: transaction 00000006-0000-4000-8000-ffffffffffff (the API said "Transaction 00000006-0000-4000-8000-ffffffffffff not found")`},
 	{tool: "transactions_import", args: `{"dry_run":true}`, cli: []string{"transactions", "import", "--dry-run"}},
 	{tool: "transactions_import", args: `{}`, cli: []string{"transactions", "import"}},
 
@@ -423,6 +423,12 @@ var diffCases = []diffCase{
 		cli:       []string{"transactions", "update", venmoID, "--split", "Coffee=-45"},
 		wantError: "invalid_arguments: splits: minItems: array length 1 is less than 2", cliError: "a split needs two or more --split lines; for one category, use --category"},
 	{tool: "transactions_update", args: `{"ids":[""],"memo":"x"}`, cli: []string{"transactions", "update", "", "--memo", "x"}, wantError: `invalid_arguments: ids: ids/items: minLength: "" contains 0 Unicode code points, fewer than 1`, cliError: "an ID is empty; give each ID in full"},
+	// Text that is not an ID is refused before any request.
+	{tool: "transactions_get", args: `{"id":"../x"}`, cli: []string{"transactions", "get", "../x"}, wantError: `rejected: "../x" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`},
+	{tool: "transactions_delete", args: `{"id":"x?y=1"}`, cli: []string{"transactions", "delete", "x?y=1"}, wantError: `rejected: "x?y=1" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`},
+	{tool: "scheduled_get", args: `{"id":"."}`, cli: []string{"scheduled", "get", "."}, wantError: `rejected: "." is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`},
+	{tool: "transactions_update", args: `{"ids":["a b"],"memo":"x"}`, cli: []string{"transactions", "update", "a b", "--memo", "x"}, wantError: `rejected: "a b" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`},
+	{tool: "transactions_clear", args: `{"ids":["a%2Fb"]}`, cli: []string{"transactions", "clear", "a%2Fb"}, wantError: `rejected: "a%2Fb" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`},
 	// Schema refusals the audit driver found, each refused by the command too.
 	{tool: "accounts_create", args: `{"name":"","type":"cash","balance":0}`, cli: []string{"accounts", "create", "", "--type", "cash", "--balance", "0"},
 		wantError: `invalid_arguments: name: minLength: "" contains 0 Unicode code points, fewer than 1`, cliError: "NAME must not be empty"},

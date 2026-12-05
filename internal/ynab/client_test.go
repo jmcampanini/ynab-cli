@@ -200,16 +200,15 @@ func TestAWriteWithoutAnAnswerHasAnUnknownOutcome(t *testing.T) {
 	}
 }
 
-// TestIDsStayOnePathSegment checks that an ID cannot add a query, a
-// segment, or a dot segment to a request path, and that an empty ID is
-// refused before any request.
+// TestIDsStayOnePathSegment checks that text which is not an ID is
+// refused before any request, and that the IDs the API gives, such as a
+// scheduled instance's UUID with a date suffix, are sent as one segment.
 func TestIDsStayOnePathSegment(t *testing.T) {
 	var seen http.Request
 	client := serve(t, http.StatusOK, `{"data":{"transaction":{"id":"x"}}}`, &seen)
 	for id, want := range map[string]string{
-		"x?y=1":       "/plans/p1/transactions/x%3Fy=1",
-		"../../p2/tx": "/plans/p1/transactions/..%2F..%2Fp2%2Ftx",
-		"..":          "/plans/p1/transactions/%2E%2E",
+		"00000006-0000-4000-8000-000000000012":            "/plans/p1/transactions/00000006-0000-4000-8000-000000000012",
+		"00000008-0000-4000-8000-000000000001_2026-12-01": "/plans/p1/transactions/00000008-0000-4000-8000-000000000001_2026-12-01",
 	} {
 		if _, err := client.Transaction(t.Context(), "p1", id); err != nil {
 			t.Fatal(err)
@@ -218,8 +217,49 @@ func TestIDsStayOnePathSegment(t *testing.T) {
 			t.Errorf("Transaction(%q) requested %s?%s, want %s", id, got, seen.URL.RawQuery, want)
 		}
 	}
-	seen = http.Request{}
-	if _, err := client.Transaction(t.Context(), "p1", ""); err == nil || seen.URL != nil {
-		t.Errorf("an empty ID = %v and requested %v, want a refusal before any request", err, seen.URL)
+	for id, want := range map[string]string{
+		"":         "an ID is empty; give each ID in full",
+		"x?y=1":    `"x?y=1" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
+		"../x":     `"../x" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
+		"..":       `".." is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
+		".":        `"." is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
+		`a\b`:      `"a\\b" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
+		"a#b":      `"a#b" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
+		"a%2Fb":    `"a%2Fb" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
+		"a b":      `"a b" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
+		"a\tb":     `"a\tb" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
+		"a\u0000b": `"a\x00b" is not an ID; an ID has no /, \, ?, #, %, spaces, or control characters, and is not . or ..`,
+	} {
+		if err := CheckID(id); err == nil || err.Error() != want {
+			t.Errorf("CheckID(%q) = %v, want %s", id, err, want)
+		}
+		seen = http.Request{}
+		if _, err := client.Transaction(t.Context(), "p1", id); err == nil || seen.URL != nil {
+			t.Errorf("Transaction(%q) = %v and requested %v, want a refusal before any request", id, err, seen.URL)
+		}
+	}
+}
+
+// TestNotFoundNamesWhatWasAsked checks that a 404 names the record the
+// request asked for, since the API's detail may be only "Resource not
+// found".
+func TestNotFoundNamesWhatWasAsked(t *testing.T) {
+	client := serve(t, http.StatusNotFound, `{"error":{"id":"404.2","name":"resource_not_found","detail":"Resource not found"}}`, nil)
+	_, err := client.Transaction(t.Context(), "p1", "t9")
+	if want := `not found: transaction t9 (the API said "Resource not found")`; err == nil || err.Error() != want {
+		t.Errorf("Transaction = %v, want %s", err, want)
+	}
+	for path, want := range map[string]string{
+		"/plans/p1":                                     "plan p1",
+		"/plans/p1/accounts":                            "plan p1",
+		"/plans/p1/scheduled_transactions/s1":           "scheduled transaction s1",
+		"/plans/p1/months/2026-12-01/categories/c1":     "category c1 in month 2026-12-01",
+		"/plans/p1/accounts/a1/transactions":            "account a1",
+		"/plans/p1/category_groups/g1":                  "category group g1",
+		"/plans/p1/payees/00000005-0000-4000-8000-0001": "payee 00000005-0000-4000-8000-0001",
+	} {
+		if got := resourceOf(path); got != want {
+			t.Errorf("resourceOf(%s) = %q, want %q", path, got, want)
+		}
 	}
 }
