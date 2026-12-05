@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"io"
 
@@ -56,19 +55,19 @@ func (f *outputFlags) bindRead(cmd *cobra.Command, listing bool) {
 	runner := cmd.RunE
 	cmd.RunE = run(func(cmd *cobra.Command, args []string) error {
 		if f.noHeader && !f.csv {
-			return errors.New("--no-header requires --csv")
+			return flagErrorf("--no-header requires --csv")
 		}
 		if f.overwrite && f.path == "" {
-			return errors.New("--overwrite requires --output-file")
+			return flagErrorf("--overwrite requires --output-file")
 		}
 		if cmd.Flags().Changed("output-file") && f.path == "" {
-			return errors.New("--output-file must name a file")
+			return flagErrorf("--output-file must name a file")
 		}
 		if f.path != "" && !f.machine() {
-			return errors.New("--output-file requires --json, --jsonl, or --csv")
+			return flagErrorf("--output-file requires --json, --jsonl, or --csv")
 		}
 		if listing && f.limit < 0 {
-			return errors.New("--limit must be zero or greater")
+			return flagErrorf("--limit must be zero or greater")
 		}
 		f.hasMore, f.matched = false, -1
 		execute := func() error {

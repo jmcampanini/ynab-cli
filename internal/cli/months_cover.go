@@ -44,7 +44,7 @@ then one or two writes, the source first.
 				return err
 			}
 			if source.same(moneySource{category: target}) {
-				return fmt.Errorf("--from names %s, the category to cover", target.qualifiedName())
+				return flagErrorf("--from names %s, the category to cover", target.qualifiedName())
 			}
 			if target.category.Available >= 0 {
 				ms.noteMoneyMove(cmd, source, 0, nil)

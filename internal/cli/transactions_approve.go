@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/selection"
@@ -39,7 +38,7 @@ listing with --all-unapproved, then one bulk update per 100 transactions.
 				return err
 			}
 			if account != "" && !allUnapproved {
-				return errors.New("--account narrows --all-unapproved; with IDs, name the transactions alone")
+				return flagErrorf("--account narrows --all-unapproved; with IDs, name the transactions alone")
 			}
 
 			s, err := a.openTransactionWrite(cmd, dryRun)

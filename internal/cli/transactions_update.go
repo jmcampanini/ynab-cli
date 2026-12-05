@@ -56,7 +56,7 @@ each transaction's account.
 				return errors.New("give at least one field flag to change")
 			}
 			if len(splits) > 0 && len(uniqueIDs(args)) != 1 {
-				return errors.New("--split takes one transaction; name one ID")
+				return flagErrorf("--split takes one transaction; name one ID")
 			}
 			lines, err := parseSplits(splits)
 			if err != nil {

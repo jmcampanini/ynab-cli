@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -61,9 +60,9 @@ func (f *targetFlags) validate(cmd *cobra.Command, create bool) error {
 	}
 	switch {
 	case f.frequency == "weekly" && flags.Changed("target-date"):
-		return errors.New("a weekly target has no date; drop --target-date or choose monthly or yearly")
+		return flagErrorf("a weekly target has no date; drop --target-date or choose monthly or yearly")
 	case f.frequency == "yearly" && !flags.Changed("target-date"):
-		return errors.New("a yearly target needs --target-date, the date it is due each year")
+		return flagErrorf("a yearly target needs --target-date, the date it is due each year")
 	}
 	if flags.Changed("target") {
 		return nil
@@ -71,7 +70,7 @@ func (f *targetFlags) validate(cmd *cobra.Command, create bool) error {
 	if create {
 		for _, name := range []string{"target-date", "target-frequency", "needs-whole-amount"} {
 			if flags.Changed(name) {
-				return fmt.Errorf("--%s requires --target on create", name)
+				return flagErrorf("%s requires --target on create", flagName(name))
 			}
 		}
 	}
@@ -86,7 +85,7 @@ func (f *targetFlags) resolve(cmd *cobra.Command, s *writeSession, save *ynab.Sa
 	if creditCard {
 		for _, name := range []string{"target-frequency", "needs-whole-amount"} {
 			if flags.Changed(name) {
-				return fmt.Errorf("--%s is not supported on a credit card payment category; the API allows only --target there", name)
+				return flagErrorf("%s is not supported on a credit card payment category; the API allows only --target there", flagName(name))
 			}
 		}
 	}
@@ -101,7 +100,7 @@ func (f *targetFlags) resolve(cmd *cobra.Command, s *writeSession, save *ynab.Sa
 			return err
 		}
 		if amount <= 0 {
-			return errors.New("--target must be positive")
+			return flagErrorf("--target must be positive")
 		}
 		save.SetTargetAmount(amount)
 	}
@@ -129,7 +128,7 @@ func targetDate(text string) (string, error) {
 	if parsed, err := time.Parse("2006-01", text); err == nil {
 		return parsed.Format(time.DateOnly), nil
 	}
-	return "", fmt.Errorf("invalid --target-date %q: use YYYY-MM-DD or YYYY-MM", text)
+	return "", flagErrorf("invalid --target-date %q: use YYYY-MM-DD or YYYY-MM", text)
 }
 
 // previewCategory applies a save to a category as the API does, for a

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"reflect"
 
@@ -39,9 +38,9 @@ one write per category, the source first.
 		RunE: run(func(cmd *cobra.Command, args []string) error {
 			switch {
 			case len(args) > 0 && allUnderfunded:
-				return errors.New("give categories or --all-underfunded, not both")
+				return flagErrorf("give categories or --all-underfunded, not both")
 			case len(args) == 0 && !allUnderfunded:
-				return errors.New("give at least one category or --all-underfunded")
+				return flagErrorf("give at least one category or --all-underfunded")
 			}
 
 			ms, err := a.openMonth(cmd, dryRun, monthText)
@@ -83,7 +82,7 @@ one write per category, the source first.
 				}
 				for _, target := range targets {
 					if source.same(moneySource{category: target}) {
-						return fmt.Errorf("--from names %s, one of the categories to fund", target.qualifiedName())
+						return flagErrorf("--from names %s, one of the categories to fund", target.qualifiedName())
 					}
 				}
 			}

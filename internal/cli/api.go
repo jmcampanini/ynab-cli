@@ -170,7 +170,7 @@ func requestBody(cmd *cobra.Command, body, bodyFile string) ([]byte, error) {
 	case cmd.Flags().Changed("body"):
 		payload = []byte(body)
 	case cmd.Flags().Changed("body-file") && bodyFile == "":
-		return nil, errors.New("--body-file requires a file path or -")
+		return nil, flagErrorf("--body-file requires a file path or -")
 	case bodyFile == "-":
 		read, err := io.ReadAll(cmd.InOrStdin())
 		if err != nil {

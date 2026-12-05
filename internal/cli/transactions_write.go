@@ -65,7 +65,7 @@ func (s *writeSession) category(ctx context.Context, query string) (ynab.Categor
 		return ynab.Category{}, err
 	}
 	if group.Internal && group.Name == ynab.CreditCardPaymentsGroup {
-		return ynab.Category{}, fmt.Errorf("category %q is a credit card payment category, which the API ignores on a transaction; record a card payment as a transfer with --transfer-to", query)
+		return ynab.Category{}, flagErrorf("category %q is a credit card payment category, which the API ignores on a transaction; record a card payment as a transfer with --transfer-to", query)
 	}
 	return category, nil
 }
@@ -89,7 +89,7 @@ func (s *writeSession) categoryName(id string) string {
 // not become a payee. Several payees with that name is an error.
 func (s *writeSession) payee(ctx context.Context, query string) (id, name string, err error) {
 	if query == "" {
-		return "", "", errors.New("--payee needs a payee ID or name")
+		return "", "", flagErrorf("--payee needs a payee ID or name")
 	}
 	if s.payees == nil {
 		payees, loadErr := s.client.Payees(ctx, s.plan.ID)
@@ -168,7 +168,7 @@ func (s *writeSession) transferTarget(payeeID string) (ynab.Account, bool) {
 // plan accounts, where the API would ignore it.
 func transferCategoryConflict(source, target ynab.Account) error {
 	if source.OnPlan && target.OnPlan {
-		return fmt.Errorf("--category is not allowed on a transfer between the plan accounts %q and %q; the API ignores it", source.Name, target.Name)
+		return flagErrorf("--category is not allowed on a transfer between the plan accounts %q and %q; the API ignores it", source.Name, target.Name)
 	}
 	return nil
 }
@@ -502,9 +502,9 @@ func transactionIDs(transactions []ynab.Transaction) []string {
 func oneOfIDsOrAll(args []string, all string, allSet bool) error {
 	switch {
 	case len(args) > 0 && allSet:
-		return fmt.Errorf("give transaction IDs or --%s, not both", all)
+		return flagErrorf("give transaction IDs or %s, not both", flagName(all))
 	case len(args) == 0 && !allSet:
-		return fmt.Errorf("give at least one transaction ID or --%s", all)
+		return flagErrorf("give at least one transaction ID or %s", flagName(all))
 	}
 	return nil
 }
@@ -641,7 +641,7 @@ func (a *app) setClearedState(verb, state string, options *clearedStateOptions) 
 
 		check := func(tx ynab.Transaction) error {
 			if tx.Cleared == "reconciled" && !options.force {
-				return fmt.Errorf("transaction %s is reconciled; --force marks it %s, which undoes the reconciliation in the app", tx.ID, state)
+				return flagErrorf("transaction %s is reconciled; --force marks it %s, which undoes the reconciliation in the app", tx.ID, state)
 			}
 			return nil
 		}

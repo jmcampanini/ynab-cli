@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"reflect"
 
@@ -44,7 +43,7 @@ endpoint, the month, then the write.
 				return err
 			}
 			if (add || subtract) && amount <= 0 {
-				return errors.New("--add and --subtract take a positive amount")
+				return flagErrorf("--add and --subtract take a positive amount")
 			}
 			target, err := ms.category(args[0])
 			if err != nil {

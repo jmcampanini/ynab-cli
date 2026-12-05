@@ -122,26 +122,34 @@ func TestFailuresNameTheirCategory(t *testing.T) {
 	}
 }
 
-// TestFailuresUseArgumentNames rewrites the flags a command's message
-// names into the tool's argument names, and another command's flag into
-// the argument spelling every tool uses.
+// TestFailuresUseArgumentNames checks how a command's error reaches the
+// agent: each flag the message's own text names becomes the tool's
+// argument, another command's flag names the tools that take it, and no
+// value in the message is touched, whatever it holds: a name with -- or
+// =, a value that reads like a flag or a ynab command, or an API's text.
 func TestFailuresUseArgumentNames(t *testing.T) {
 	fund := compiledTool(t, "months fund")
 	update := compiledTool(t, "categories update")
+	categorize := compiledTool(t, "transactions categorize")
+	payee := compiledTool(t, "payees get")
 	tests := []struct {
-		spec    mcpSpec
-		message string
-		want    string
+		spec mcpSpec
+		err  error
+		want string
 	}{
-		{fund, "give categories or --all-underfunded, not both", "give categories or all_underfunded, not both"},
-		{fund, "no money moved: ready to assign has $5.00 available in 2026-11, less than the $9.00 needed; fund fewer categories, or take it from another source with --from; --force takes it anyway and leaves ready to assign negative",
-			"no money moved: ready to assign has $5.00 available in 2026-11, less than the $9.00 needed; fund fewer categories, or take it from another source with from; force takes it anyway and leaves ready to assign negative"},
-		{update, "--target-frequency requires --target", "target_frequency requires target_amount"},
-		{update, "record it with --transfer-to", "record it with transfer_to"},
+		{fund, flagErrorf("give categories or --all-underfunded, not both"), "give categories or all_underfunded, not both"},
+		{fund, flagErrorf("no money moved: %s has %s available; take it with --from; --force takes it anyway", "Fun: a--b", "$5.00"),
+			"no money moved: Fun: a--b has $5.00 available; take it with from; force takes it anyway"},
+		{update, flagErrorf("%s requires --target on create", flagName("target-frequency")), "target_frequency requires target_amount on create"},
+		{categorize, flagErrorf("category %q is a credit card payment category; record a card payment as a transfer with --transfer-to", "--cards=x: y"),
+			`category "--cards=x: y" is a credit card payment category; record a card payment as a transfer with transfer_to of transactions_create or transactions_update`},
+		{payee, fmt.Errorf("payee %q not found; closest names: %q", "--costco", "rock--paper"), `payee "--costco" not found; closest names: "rock--paper"`},
+		{payee, fmt.Errorf("payee %q not found", "ynab transactions list --all"), `payee "ynab transactions list --all" not found`},
+		{update, fmt.Errorf("write 1 of 1, %s: %w", "Fun: x--y", flagErrorf("--name must not be empty")), "write 1 of 1, Fun: x--y: name must not be empty"},
 	}
 	for _, test := range tests {
-		if got := test.spec.argumentWords(test.message); got != test.want {
-			t.Errorf("argumentWords(%q) =\n%q\nwant\n%q", test.message, got, test.want)
+		if got := test.spec.message(test.err); got != test.want {
+			t.Errorf("message(%q) =\n%q\nwant\n%q", test.err, got, test.want)
 		}
 	}
 }
@@ -254,22 +262,25 @@ func TestALongRecordShortensItsArraysInTheText(t *testing.T) {
 
 // TestCommandLinesInMessagesBecomeToolCalls checks that the reversals a
 // failed month write names become months_assign calls with the plan and
-// write flags dropped, joined by ", then", and that text naming no
-// command is left alone.
+// write flags dropped, joined by ", then", that the command line keeps
+// its text, and that a value reading like a command is left alone.
 func TestCommandLinesInMessagesBecomeToolCalls(t *testing.T) {
 	fund := compiledTool(t, "months fund")
-	message := "write 3 of 3, Fun: Hobbies: boom; 2 writes already applied, reverse with: " +
+	hint := &commandHint{commands: [][]string{
+		{"months", "assign", "c1", "5.00", "--subtract", "--plan", "p", "--month", "2026-11", "--allow-writes"},
+		{"months", "assign", "c2", "0.50", "--add", "--plan", "p", "--month", "2026-11", "--allow-writes"},
+	}}
+	err := fmt.Errorf("write 3 of 3, %s: boom; 2 writes already applied, reverse with: %w", "ynab months fund --all", hint)
+	if want := "write 3 of 3, ynab months fund --all: boom; 2 writes already applied, reverse with: " +
 		"ynab months assign c1 5.00 --subtract --plan p --month 2026-11 --allow-writes && " +
-		"ynab months assign c2 0.50 --add --plan p --month 2026-11 --allow-writes"
-	want := "write 3 of 3, Fun: Hobbies: boom; 2 writes already applied, reverse with: " +
+		"ynab months assign c2 0.50 --add --plan p --month 2026-11 --allow-writes"; err.Error() != want {
+		t.Errorf("command line text =\n%s\nwant\n%s", err, want)
+	}
+	want := "write 3 of 3, ynab months fund --all: boom; 2 writes already applied, reverse with: " +
 		`months_assign {"category":"c1","amount":5.00,"month":"2026-11","subtract":true}, then ` +
 		`months_assign {"category":"c2","amount":0.50,"month":"2026-11","add":true}`
-	if got := fund.toolCalls(message); got != want {
-		t.Errorf("toolCalls =\n%s\nwant\n%s", got, want)
-	}
-	plain := "no money moved: ready to assign has $5.00"
-	if got := fund.toolCalls(plain); got != plain {
-		t.Errorf("toolCalls(%q) = %q", plain, got)
+	if got := fund.message(err); got != want {
+		t.Errorf("message =\n%s\nwant\n%s", got, want)
 	}
 }
 

@@ -156,7 +156,7 @@ compact JSON in the subtransactions cell, with one row per transaction.
 				return err
 			}
 			if filters.Since != "" && filters.Until != "" && filters.Since > filters.Until {
-				return fmt.Errorf("--since %s is after --until %s", filters.Since, filters.Until)
+				return flagErrorf("--since %s is after --until %s", filters.Since, filters.Until)
 			}
 			if cmd.Flags().Changed("month") {
 				if filters.Month, err = dates.Month(month, a.deps.now()); err != nil {

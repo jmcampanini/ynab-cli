@@ -191,7 +191,7 @@ func (s mcpSpec) result(call mcpCall, run *mcpRun) *mcp.CallToolResult {
 		if parseErr != nil {
 			records = nil
 		}
-		return errorResult(failureText(fmt.Sprintf("%s: %s", errorCategory(run.err), s.argumentWords(s.toolCalls(run.err.Error()))), records, notices))
+		return errorResult(failureText(fmt.Sprintf("%s: %s", errorCategory(run.err), s.message(run.err)), records, notices))
 	}
 	if parseErr != nil {
 		return errorResult(fmt.Sprintf("%s: the command's output could not be read: %v", errRejected, parseErr))
@@ -457,34 +457,15 @@ var (
 	validationWords = strings.NewReplacer("validating root: ", "", "validating /properties/", "")
 	schemaNumber    = regexp.MustCompile(`(-?\d+)(?:/1|\.0+)\b`)
 	flagMention     = regexp.MustCompile(`--[a-z][a-z0-9-]*`)
-	// cliCommand matches a ynab command line in a message, such as each
-	// reversal a failed month write names, joined by " && ".
-	cliCommand = regexp.MustCompile(`ynab [a-z][^&;'"]*[^&;'"\s]`)
 )
 
-// argumentWords rewrites the flags a command's message names as this
-// tool's argument names, so the agent reads the words it can send.
-func (s mcpSpec) argumentWords(message string) string {
-	names := map[string]string{}
-	for _, param := range s.params {
-		if param.flag != "" {
-			names["--"+param.flag] = param.name
-		}
-	}
-	var out strings.Builder
-	last := 0
-	for _, match := range flagMention.FindAllStringIndex(message, -1) {
-		// A flag of another tool's command reads as that tool's argument.
-		name, ok := names[message[match[0]:match[1]]]
-		if !ok {
-			name = strings.ReplaceAll(strings.TrimPrefix(message[match[0]:match[1]], "--"), "-", "_")
-		}
-		out.WriteString(message[last:match[0]])
-		out.WriteString(name)
-		last = match[1]
-	}
-	out.WriteString(message[last:])
-	return out.String()
+// argumentWords rewrites the flags that documentation the code wrote,
+// such as a record field's description, names as argument names. It is
+// for literal text only; a command's error goes through message.
+func (s mcpSpec) argumentWords(text string) string {
+	return flagMention.ReplaceAllStringFunc(text, func(mention string) string {
+		return s.flagArgument(strings.TrimPrefix(mention, "--"))
+	})
 }
 
 func errorResult(text string) *mcp.CallToolResult {
@@ -501,33 +482,56 @@ func compactJSON(value any) string {
 	return strings.TrimSuffix(buffer.String(), "\n")
 }
 
-// toolCalls rewrites each ynab command line in a command's message as
-// the tool call that does the same, such as the reversals a failed month
-// write names, so an agent is never told to run a shell command. Flags
-// the server owns are dropped, and calls joined by && read ", then".
-func (s mcpSpec) toolCalls(message string) string {
-	message = cliCommand.ReplaceAllStringFunc(message, func(line string) string {
-		call, err := s.catalog.toolCall(line)
-		if err != nil {
-			return line
+// message is a failed command's error in the words this tool's caller
+// uses: each flag a message names becomes its argument, and each ynab
+// command line it suggests becomes the tool call that does the same. Only
+// the typed parts of the error are rewritten; names and values in it,
+// from the caller or the API, are left as they are.
+func (s mcpSpec) message(err error) string {
+	return renderMessage(err, s.flagArgument, func(hint commandHint) string {
+		calls := make([]string, len(hint.commands))
+		for i, words := range hint.commands {
+			call, err := s.catalog.toolCall(words)
+			if err != nil {
+				return hint.Error()
+			}
+			calls[i] = call
 		}
-		return call
+		return strings.Join(calls, ", then ")
 	})
-	return strings.ReplaceAll(message, "} && ", "}, then ")
+}
+
+// flagArgument is the argument a flag of this tool's command sets, or for
+// another command's flag, that argument with the tools that take it.
+func (s mcpSpec) flagArgument(flag string) string {
+	for _, param := range s.params {
+		if param.flag == flag {
+			return param.name
+		}
+	}
+	name := strings.ReplaceAll(flag, "-", "_")
+	var owners []string
+	for _, path := range slices.Sorted(maps.Keys(s.catalog)) {
+		for _, param := range s.catalog[path].params {
+			if param.flag == flag {
+				name = param.name
+				owners = append(owners, s.catalog[path].tool.Name)
+			}
+		}
+	}
+	if len(owners) == 0 {
+		return name
+	}
+	return name + " of " + strings.Join(owners, " or ")
 }
 
 // mcpCatalog is every compiled tool by its command path, so one tool's
 // message can name another.
 type mcpCatalog map[string]mcpSpec
 
-// toolCall is the tool call a ynab command line makes, written as the
-// tool name and its arguments as JSON.
-func (c mcpCatalog) toolCall(line string) (string, error) {
-	words, err := shellWords(line)
-	if err != nil {
-		return "", err
-	}
-	words = words[1:]
+// toolCall is the tool call a ynab command line makes, given as its
+// words after "ynab", written as the tool name and its arguments as JSON.
+func (c mcpCatalog) toolCall(words []string) (string, error) {
 	var spec mcpSpec
 	found := false
 	for n := len(words); n > 0 && !found; n-- {
@@ -537,7 +541,7 @@ func (c mcpCatalog) toolCall(line string) (string, error) {
 		}
 	}
 	if !found {
-		return "", fmt.Errorf("no tool runs %q", line)
+		return "", fmt.Errorf("no tool runs %q", strings.Join(words, " "))
 	}
 	byFlag := map[string]mcpParam{}
 	var operandParams []mcpParam
@@ -597,38 +601,4 @@ func (c mcpCatalog) toolCall(line string) (string, error) {
 		args = append(args, string(key)+":"+encoded)
 	}
 	return spec.tool.Name + " {" + strings.Join(args, ",") + "}", nil
-}
-
-// shellWords splits a command line into words, honoring single and double
-// quotes.
-func shellWords(line string) ([]string, error) {
-	var words []string
-	var word strings.Builder
-	quote, inWord := rune(0), false
-	for _, r := range line {
-		switch {
-		case quote != 0 && r == quote:
-			quote = 0
-		case quote != 0:
-			word.WriteRune(r)
-		case r == '\'' || r == '"':
-			quote, inWord = r, true
-		case r == ' ' || r == '\t':
-			if inWord {
-				words = append(words, word.String())
-				word.Reset()
-				inWord = false
-			}
-		default:
-			word.WriteRune(r)
-			inWord = true
-		}
-	}
-	if quote != 0 {
-		return nil, errors.New("unclosed quote")
-	}
-	if inWord {
-		words = append(words, word.String())
-	}
-	return words, nil
 }

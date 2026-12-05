@@ -47,7 +47,7 @@ the update. The API cannot delete or hide a category.
 				return errors.New("give at least one field flag to change")
 			}
 			if flags.Changed("name") && name == "" {
-				return errors.New("--name must not be empty")
+				return flagErrorf("--name must not be empty")
 			}
 			if err := target.validate(cmd, false); err != nil {
 				return err
@@ -93,7 +93,7 @@ the update. The API cannot delete or hide a category.
 			}
 			if save.TargetFrequency != "" && !save.TargetAmount.Set {
 				if category.TargetType == nil {
-					return fmt.Errorf("category %q has no target to repeat; give --target with --target-frequency", args[0])
+					return flagErrorf("category %q has no target to repeat; give --target with --target-frequency", args[0])
 				}
 				// The API requires goal_target with goal_frequency, so the
 				// current amount is sent.

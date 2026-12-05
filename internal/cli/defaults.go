@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"fmt"
-
 	"github.com/jmcampanini/ynab-cli/internal/config"
 	"github.com/jmcampanini/ynab-cli/internal/status"
 	"github.com/spf13/cobra"
@@ -45,7 +43,7 @@ func configureDefaults(root *cobra.Command) {
 		for name, value := range defaults {
 			if flag := cmd.Flags().Lookup(name); flag != nil && !flag.Changed && len(flag.Annotations[commandDefaultAnnotation]) != 0 {
 				if err := flag.Value.Set(value); err != nil {
-					return status.CommandFailure(fmt.Errorf("default for --%s: %w", name, err))
+					return status.CommandFailure(flagErrorf("default for %s: %w", flagName(name), err))
 				}
 			}
 		}

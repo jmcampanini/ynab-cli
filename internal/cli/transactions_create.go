@@ -29,7 +29,7 @@ type splitLine struct {
 func parseSplit(text string) (splitLine, error) {
 	category, rest, found := strings.Cut(text, "=")
 	if !found || category == "" || rest == "" {
-		return splitLine{}, fmt.Errorf("invalid --split %q: use CATEGORY=AMOUNT or CATEGORY=AMOUNT:memo", text)
+		return splitLine{}, flagErrorf("invalid --split %q: use CATEGORY=AMOUNT or CATEGORY=AMOUNT:memo", text)
 	}
 	amount, memo, _ := strings.Cut(rest, ":")
 	return splitLine{amount: amount, category: category, memo: memo}, nil
@@ -40,7 +40,7 @@ func parseSplit(text string) (splitLine, error) {
 // the API can never change.
 func parseSplits(texts []string) ([]splitLine, error) {
 	if len(texts) == 1 {
-		return nil, errors.New("a split needs two or more --split lines; for one category, use --category")
+		return nil, flagErrorf("a split needs two or more --split lines; for one category, use --category")
 	}
 	lines := make([]splitLine, len(texts))
 	for i, text := range texts {
@@ -96,10 +96,10 @@ the create. A dry run makes every read and skips the create.
 		Args: cobra.NoArgs,
 		RunE: run(func(cmd *cobra.Command, _ []string) error {
 			if len(importID) > maxImportIDLength {
-				return fmt.Errorf("--import-id is %d characters; the API allows at most %d", len(importID), maxImportIDLength)
+				return flagErrorf("--import-id is %d characters; the API allows at most %d", len(importID), maxImportIDLength)
 			}
 			if len(splits) > 0 && cmd.Flags().Changed("category") {
-				return errors.New("--split and --category cannot be combined; a split's lines carry the categories")
+				return flagErrorf("--split and --category cannot be combined; a split's lines carry the categories")
 			}
 			lines, err := parseSplits(splits)
 			if err != nil {
@@ -187,7 +187,7 @@ func (s *writeSession) resolveSplits(cmd *cobra.Command, lines []splitLine, tota
 		}
 	}
 	if total != nil && sum != *total {
-		return nil, fmt.Errorf("--split lines total %s but --amount is %s", sum, *total)
+		return nil, flagErrorf("--split lines total %s but --amount is %s", sum, *total)
 	}
 	return subtransactions, nil
 }
@@ -227,8 +227,8 @@ func (s *writeSession) duplicateImport(cmd *cobra.Command, accountID, importID s
 	if lookupErr == nil {
 		for _, tx := range existing {
 			if render.Text(tx.ImportID) == importID {
-				return fmt.Errorf("nothing created: import id %q is already on transaction %s (%s, %s, %s); see it with ynab transactions get %s",
-					importID, tx.ID, tx.Date, render.Text(tx.PayeeName), tx.Amount.Format(s.plan.CurrencyFormat), tx.ID)
+				return fmt.Errorf("nothing created: import id %q is already on transaction %s (%s, %s, %s); see it with %w",
+					importID, tx.ID, tx.Date, render.Text(tx.PayeeName), tx.Amount.Format(s.plan.CurrencyFormat), &commandHint{commands: [][]string{{"transactions", "get", tx.ID}}})
 			}
 		}
 	}

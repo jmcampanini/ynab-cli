@@ -146,7 +146,7 @@ func (ms *monthSession) checkAvailable(source moneySource, amount ynab.Amount, f
 		smaller += ", or "
 	}
 	currency := ms.plan.CurrencyFormat
-	return fmt.Errorf("no money moved: %s has %s available in %s, less than the %s needed; %stake it from another source with --from; --force takes it anyway and leaves %s negative",
+	return flagErrorf("no money moved: %s has %s available in %s, less than the %s needed; %stake it from another source with --from; --force takes it anyway and leaves %s negative",
 		source.name(), available.Format(currency), ms.shortMonth(), amount.Format(currency), smaller, source.name())
 }
 
@@ -234,12 +234,12 @@ func (ms *monthSession) noteMoneyMove(cmd *cobra.Command, source moneySource, to
 // reversal is the assign command that undoes the write, with the plan,
 // the month, and --allow-writes spelled out so it runs as pasted from
 // any shell. The category is named by ID, which needs no quoting.
-func (w assignment) reversal(planID, month string, digits int) string {
+func (w assignment) reversal(planID, month string, digits int) []string {
 	mode, amount := "--subtract", w.delta()
 	if amount < 0 {
 		mode, amount = "--add", -amount
 	}
-	return fmt.Sprintf("ynab months assign %s %s %s --plan %s --month %s --allow-writes", w.before.category.ID, amount.Decimal(digits), mode, planID, month)
+	return []string{"months", "assign", w.before.category.ID, amount.Decimal(digits), mode, "--plan", planID, "--month", month, "--allow-writes"}
 }
 
 // apply performs the writes in order and prints the resulting rows. A
@@ -275,11 +275,11 @@ func (ms *monthSession) apply(cmd *cobra.Command, output outputFlags, writes []a
 // partialFailure extends a write error with the writes already applied
 // and the commands that reverse them, in the order to run them.
 func (ms *monthSession) partialFailure(err error, applied []assignment) error {
-	reversals := make([]string, len(applied))
+	reversals := make([][]string, len(applied))
 	for i, write := range applied {
 		reversals[i] = write.reversal(ms.plan.ID, ms.shortMonth(), ynab.DecimalDigits(ms.plan))
 	}
-	return fmt.Errorf("%w; %s already applied, reverse with: %s", err, render.CountNoun(len(applied), "write", "writes"), strings.Join(reversals, " && "))
+	return fmt.Errorf("%w; %s already applied, reverse with: %w", err, render.CountNoun(len(applied), "write", "writes"), &commandHint{commands: reversals})
 }
 
 // printCategories writes the rows in the chosen format; human output is

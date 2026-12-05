@@ -35,7 +35,7 @@ Three reads then one or two writes.
 		Args: cobra.ExactArgs(1),
 		RunE: run(func(cmd *cobra.Command, args []string) error {
 			if strings.EqualFold(from, readyToAssignOperand) && strings.EqualFold(to, readyToAssignOperand) {
-				return errors.New("--from and --to are both ready-to-assign; nothing would move")
+				return flagErrorf("--from and --to are both ready-to-assign; nothing would move")
 			}
 
 			ms, err := a.openMonth(cmd, dryRun, monthText)
@@ -86,7 +86,7 @@ func (ms *monthSession) endpoints(from, to string) (source, target moneySource, 
 		return source, target, err
 	}
 	if source.same(target) {
-		return source, target, fmt.Errorf("--from and --to both name %s; nothing would move", source.name())
+		return source, target, flagErrorf("--from and --to both name %s; nothing would move", source.name())
 	}
 	return source, target, nil
 }
