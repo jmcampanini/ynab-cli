@@ -182,9 +182,17 @@ func everyWords(unit string, count int) string {
 
 // DayWords decodes the due day: a weekday for weekly targets, otherwise a
 // day of the month. The API sends null for the last day of the month on
-// every other repeating cadence, and for targets that do not repeat.
+// every other repeating cadence without a date, and for targets that do
+// not repeat. A target with a date is due on that date: the real API
+// stores a yearly target with a date as goal_day null and the date in
+// goal_target_month, so the date carries the day and there are no day
+// words.
 func (t *Target) DayWords() string {
 	weekly := t.Cadence != nil && *t.Cadence == 2
+	yearly := t.Cadence != nil && (*t.Cadence == 13 || *t.Cadence == 14)
+	if t.Date != "" && (t.Day == nil || yearly) {
+		return ""
+	}
 	if t.Day == nil {
 		if t.Cadence == nil || *t.Cadence == 0 || weekly {
 			return ""

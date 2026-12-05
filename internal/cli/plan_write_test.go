@@ -153,7 +153,7 @@ target           monthly funding (MF)
 target amount    $1,600.00
 target date      2027-06-01
 target cadence   monthly
-target day       last day of the month
+target day
 target rollover
 target created   2024-01
 target snoozed
