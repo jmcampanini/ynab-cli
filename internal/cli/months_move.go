@@ -50,7 +50,7 @@ Three reads then one or two writes.
 			if err != nil {
 				return err
 			}
-			if err := ms.checkAvailable(source, amount, force); err != nil {
+			if err := ms.checkAvailable(source, amount, force, "move less"); err != nil {
 				return err
 			}
 

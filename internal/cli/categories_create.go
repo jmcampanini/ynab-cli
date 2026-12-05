@@ -65,6 +65,7 @@ delete a category afterwards; it can hide one only in the app.
 
 			rest := fmt.Sprintf(" category %q", group.Name+": "+args[0])
 			category := previewCategory(ynab.Category{}, save, group, false)
+			s.notePreviewedTarget(cmd, save, category)
 			if !s.dryRun {
 				if category, err = s.client.CreateCategory(cmd.Context(), s.plan.ID, save); err != nil {
 					return err

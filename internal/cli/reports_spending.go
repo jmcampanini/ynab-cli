@@ -151,6 +151,18 @@ func newSpendingReport(by string, transactions []ynab.Transaction, onPlan map[st
 	return report
 }
 
+// spendingDetails are the totals behind the report's summary line, over
+// the whole range whatever the limit.
+type spendingDetails struct {
+	Rows         int         `json:"rows" jsonschema:"categories or payees in the report, including any past the limit"`
+	Transactions int         `json:"transactions" jsonschema:"transactions counted in the range"`
+	Outflows     ynab.Amount `json:"outflows" jsonschema:"total outflows, zero or negative"`
+	Inflows      ynab.Amount `json:"inflows" jsonschema:"total inflows, zero or positive"`
+	Net          ynab.Amount `json:"net" jsonschema:"outflows plus inflows"`
+	Since        string      `json:"since,omitempty" jsonschema:"first date of the range, YYYY-MM-DD; omitted when the API's one-year default window applies"`
+	Until        string      `json:"until,omitempty" jsonschema:"last date of the range, YYYY-MM-DD; omitted when the range has no end"`
+}
+
 // columns are the table's columns for the chosen grouping.
 func (r spendingReport) columns() []render.Column {
 	amounts := []render.Column{{Name: "OUTFLOWS", Right: true}, {Name: "INFLOWS", Right: true}, {Name: "NET", Right: true}, {Name: "TRANSACTIONS", Right: true}}
@@ -292,6 +304,11 @@ categories endpoint, which supplies the group names.
 			report := newSpendingReport(by, transactions, onPlan, groupNames)
 			summary := report.summary(rangeWords(filters.Month, filters.Since, filters.Until), plan.CurrencyFormat)
 			noteSummary(cmd, summary)
+			since, until := filters.Range()
+			noteDetails(cmd, spendingDetails{
+				Rows: len(report.records), Transactions: report.transactions, Since: since, Until: until,
+				Outflows: report.outflows, Inflows: report.inflows, Net: report.outflows + report.inflows,
+			})
 			report.records = limitRecords(&output, report.records)
 			out := cmd.OutOrStdout()
 			if output.machine() {
@@ -318,10 +335,11 @@ categories endpoint, which supplies the group names.
 }
 
 var reportsSpendingTool = mcpTool{
-	description: `Total outflows and inflows over a date range, one row per category with its group or, with by payee, one row per payee, sorted by net with the largest outflow first. Each row counts the transactions touching it, and the summary totals the whole range even when rows stop at limit. Without since, until, or month the range is the current month; since alone has no end, and until alone starts one year back. Split lines count toward their own category and payee. Transfers between plan accounts and transactions in tracking accounts are left out, so the totals are real spending and income. Use it to answer how much went where; use transactions_list for the transactions themselves.`,
+	description: `Total outflows and inflows over a date range, one row per category with its group or, with by payee, one row per payee, sorted by net with the largest outflow first. Each row counts the transactions touching it, and details totals the whole range, with the dates it covers, even when rows stop at limit. Without since, until, or month the range is the current month; since alone has no end, and until alone starts one year back. Split lines count toward their own category and payee. Transfers between plan accounts and transactions in tracking accounts are left out, so the totals are real spending and income. Use it to answer how much went where; use transactions_list for the transactions themselves.`,
 	effect:      mcpReads,
 	record:      reflect.TypeFor[spendingRecord](),
 	recordDoc:   "Spending report",
+	details:     reflect.TypeFor[spendingDetails](),
 	args: map[string]mcpArg{
 		"month":   {description: "Report this month: current, YYYY-MM, or YYYY-MM-01"},
 		"account": {description: "Only this account: an account ID or exact name"},

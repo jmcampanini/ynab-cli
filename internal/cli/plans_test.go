@@ -132,7 +132,7 @@ import errors    Visa
 	if table != wantTable {
 		t.Errorf("plans status =\n%s\nwant\n%s", table, wantTable)
 	}
-	wantJSONL := `{"month":"2026-09","ready_to_assign":-500.00,"overspent_count":1,"overspent_total":-25.00,"underfunded_count":0,"underfunded_total":0.00,"unapproved_count":3,"uncategorized_count":2,"import_error_accounts":["Visa"]}` + "\n"
+	wantJSONL := `{"month":"2026-09","ready_to_assign":-500.00,"overspent_count":1,"overspent_total":-25.00,"overspent":[{"id":"c3","name":"Dining Out","group":"Fun","amount":-25.00}],"underfunded_count":0,"underfunded_total":0.00,"underfunded":[],"unapproved_count":3,"uncategorized_count":2,"import_error_accounts":["Visa"]}` + "\n"
 	if jsonl != wantJSONL {
 		t.Errorf("plans status --jsonl =\n%s\nwant\n%s", jsonl, wantJSONL)
 	}
@@ -160,9 +160,13 @@ func TestPlanStatusUnderfundedAndImportErrorsFromFixtures(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := statusRecord{Month: "2026-09", UnderfundedCount: 1, UnderfundedTotal: 100000, ImportErrorAccounts: []string{"Open"}}
-	if !reflect.DeepEqual(status.record, want) {
-		t.Errorf("status = %+v, want %+v", status.record, want)
+	want := statusRecord{
+		Month: "2026-09", Overspent: []statusCategory{}, UnderfundedCount: 1, UnderfundedTotal: 100000,
+		Underfunded:         []statusCategory{{ID: "c", Name: "Internet", Group: "Bills", Amount: 100000}},
+		ImportErrorAccounts: []string{"Open"},
+	}
+	if !reflect.DeepEqual(status, want) {
+		t.Errorf("status = %+v, want %+v", status, want)
 	}
 	if got := status.fields(nil)[4]; got != [2]string{"underfunded", "1 target, 100.00: Internet 100.00"} {
 		t.Errorf("underfunded field = %q", got)
@@ -181,7 +185,7 @@ func TestPlanStatusCountsUncategorizedButNotInflowOverspending(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if status.record.OverspentCount != 1 || status.record.OverspentTotal != -20000 {
-		t.Errorf("newPlanStatus() = %+v, want one overspent category totaling -20.00", status.record)
+	if status.OverspentCount != 1 || status.OverspentTotal != -20000 {
+		t.Errorf("newPlanStatus() = %+v, want one overspent category totaling -20.00", status)
 	}
 }

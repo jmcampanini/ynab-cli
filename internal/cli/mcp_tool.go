@@ -26,6 +26,9 @@ type mcpTool struct {
 	// recordDoc is the section of the output-formats topic that documents
 	// the record's fields, such as "Transaction".
 	recordDoc string
+	// details is the Go type of the facts the command notes behind its
+	// summary line through noteDetails; nil when it notes none.
+	details reflect.Type
 	// operand names the command's positional arguments; nil when the
 	// command takes none.
 	operand *mcpOperand
@@ -95,12 +98,19 @@ type mcpValue interface {
 	flagValues(raw json.RawMessage) ([]string, error)
 }
 
-// textValue is a string passed as given.
-type textValue struct{}
+// textValue is a string passed as given, at most maxLength characters
+// when that is set.
+type textValue struct{ maxLength int }
 
-func (textValue) schema() *jsonschema.Schema { return &jsonschema.Schema{Type: "string"} }
+func (v textValue) schema() *jsonschema.Schema {
+	schema := &jsonschema.Schema{Type: "string"}
+	if v.maxLength > 0 {
+		schema.MaxLength = new(v.maxLength)
+	}
+	return schema
+}
 
-func (textValue) flagValues(raw json.RawMessage) ([]string, error) {
+func (v textValue) flagValues(raw json.RawMessage) ([]string, error) {
 	var text string
 	err := json.Unmarshal(raw, &text)
 	return []string{text}, err
@@ -122,12 +132,20 @@ func (choiceValue) flagValues(raw json.RawMessage) ([]string, error) {
 }
 
 // switchValue is a flag that is either set or absent: false leaves it
-// unset, so it never conflicts with a flag it excludes.
-type switchValue struct{}
+// unset, so it never conflicts with a flag it excludes. A switch that
+// selects a mode, such as approving every unapproved transaction,
+// accepts only true.
+type switchValue struct{ onlyTrue bool }
 
-func (switchValue) schema() *jsonschema.Schema { return &jsonschema.Schema{Type: "boolean"} }
+func (v switchValue) schema() *jsonschema.Schema {
+	schema := &jsonschema.Schema{Type: "boolean"}
+	if v.onlyTrue {
+		schema.Enum = []any{true}
+	}
+	return schema
+}
 
-func (switchValue) flagValues(raw json.RawMessage) ([]string, error) {
+func (v switchValue) flagValues(raw json.RawMessage) ([]string, error) {
 	var on bool
 	if err := json.Unmarshal(raw, &on); err != nil || !on {
 		return nil, err
@@ -174,12 +192,19 @@ func (listValue) flagValues(raw json.RawMessage) ([]string, error) {
 }
 
 // amountValue is a currency amount as a JSON number, passed with the
-// digits the caller wrote so the command's precision check sees them.
-type amountValue struct{}
+// digits the caller wrote so the command's precision check sees them. A
+// positive amount must be greater than zero.
+type amountValue struct{ positive bool }
 
-func (amountValue) schema() *jsonschema.Schema { return &jsonschema.Schema{Type: "number"} }
+func (v amountValue) schema() *jsonschema.Schema {
+	schema := &jsonschema.Schema{Type: "number"}
+	if v.positive {
+		schema.ExclusiveMinimum = new(0.0)
+	}
+	return schema
+}
 
-func (amountValue) flagValues(raw json.RawMessage) ([]string, error) {
+func (v amountValue) flagValues(raw json.RawMessage) ([]string, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	var amount json.Number
@@ -195,7 +220,8 @@ type splitLinesValue struct{}
 
 func (splitLinesValue) schema() *jsonschema.Schema {
 	return &jsonschema.Schema{
-		Type: "array",
+		Type:     "array",
+		MinItems: new(2),
 		Items: &jsonschema.Schema{
 			Type: "object",
 			Properties: map[string]*jsonschema.Schema{

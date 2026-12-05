@@ -93,6 +93,7 @@ the update. The API cannot delete or hide a category.
 
 			rest := fmt.Sprintf(" category %q", group.Name+": "+category.Name)
 			after := previewCategory(category, save, group, creditCard)
+			s.notePreviewedTarget(cmd, save, after)
 			if !s.dryRun {
 				if after, err = s.client.UpdateCategory(cmd.Context(), s.plan.ID, category.ID, save); err != nil {
 					return err
@@ -122,7 +123,7 @@ var categoriesUpdateTool = mcpTool{
 		"name":               {description: "New name; a name another category of the group has, ignoring case, is refused"},
 		"note":               {description: "Note text; an empty string clears it"},
 		"group":              {description: "Move the category to this group, by ID or exact name"},
-		"target":             {name: "target_amount", value: amountValue{}, description: "Target amount in currency units, greater than zero"},
+		"target":             {name: "target_amount", value: amountValue{positive: true}, description: "Target amount in currency units, greater than zero"},
 		"target-date":        {description: "Target due date, YYYY-MM-DD or YYYY-MM; keeps the target's type and frequency"},
 		"target-frequency":   {description: "Make the target a plan-your-spending target that repeats monthly, weekly, or yearly, replacing any existing one; requires target_amount"},
 		"needs-whole-amount": {value: boolValue{}, description: "For plan-your-spending targets: true sets aside the full amount each period, false refills up to it"},

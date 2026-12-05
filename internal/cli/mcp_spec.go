@@ -26,9 +26,23 @@ var serverOwnedFlags = []string{
 // sharedArgs are the overrides every tool gets for flags many commands
 // share; a tool's own mcpTool.args take precedence.
 var sharedArgs = map[string]mcpArg{
-	"dry-run": {description: "Preview: resolve names, validate, and return the records as the write would leave them, each marked dry_run, without changing anything"},
+	"dry-run": {description: "Preview: resolve names, validate, and return the records as the write would leave them, each marked dry_run, without changing anything. Fields the API computes and the preview cannot predict are left out, and a notice names them"},
 	"limit":   {description: "Maximum records to return", value: countValue{}},
-	"all":     {description: "Return every matching record instead of at most limit; large results may be cut by the client"},
+	"all":     {description: "Return every matching record instead of at most limit. The text copy still stops at the size budget and gives nextOffset for the rest"},
+}
+
+// mcpTextBudget is the most bytes a result's text copy carries. Agent
+// harnesses commonly cut text past 20 KB, losing records without saying
+// which; past this budget the text keeps the records that fit and says
+// how to reach the rest, while structuredContent keeps them all.
+const mcpTextBudget = 16000
+
+// mcpFieldDocs replace field descriptions from the output-formats topic
+// that describe CLI formats rather than the tool result, keyed by section
+// and field path.
+var mcpFieldDocs = map[string]string{
+	"Transaction.dry_run": "true when the record is a dry-run preview; omitted otherwise",
+	"Category.dry_run":    "true when the record is a dry-run preview; omitted otherwise. A month write's preview applies the change to assigned, available, and target.underfunded; a category update's preview shows the target's type, amount, and date. Either leaves out the target progress the API computes",
 }
 
 // offsetArg is the argument the server adds to every collection tool, so
@@ -203,13 +217,18 @@ func newMCPSpec(cmd *cobra.Command, meta mcpTool) (mcpSpec, error) {
 	if spec.input, err = input.Resolve(nil); err != nil {
 		return spec, fmt.Errorf("%s input schema: %w", name, err)
 	}
-	output, err := resultSchema(meta.record, spec.collection)
+	output, err := resultSchema(meta, spec)
 	if err != nil {
 		return spec, fmt.Errorf("%s output schema: %w", name, err)
 	}
 	docs, err := recordDocs(outputFormatsTopic().Long, meta.recordDoc)
 	if err != nil {
 		return spec, fmt.Errorf("%s: %w", name, err)
+	}
+	for key, doc := range mcpFieldDocs {
+		if field, ok := strings.CutPrefix(key, meta.recordDoc+"."); ok {
+			docs[field] = doc
+		}
 	}
 	if err := describeRecord(output.Properties["records"].Items, docs, spec.argumentWords, ""); err != nil {
 		return spec, fmt.Errorf("%s: %w", name, err)
@@ -286,7 +305,7 @@ func exclusiveGroups(flags *pflag.FlagSet, argNames map[string]string) [][]strin
 func toolDescription(meta mcpTool, spec mcpSpec) string {
 	parts := []string{strings.TrimSpace(meta.description)}
 	if spec.collection {
-		parts = append(parts, fmt.Sprintf("Returns at most limit records (default %d). hasMore is true when more matched: page with offset, raise limit, set all, or narrow the filters.", config.DefaultMCPRecordLimit))
+		parts = append(parts, fmt.Sprintf("Returns at most limit records (default %d). hasMore is true when more matched, and nextOffset is the offset of the next page: call again with it, or narrow the filters.", config.DefaultMCPRecordLimit))
 	}
 	if spec.writes {
 		parts = append(parts, "Writes apply immediately and cannot be undone; set dry_run to preview the result first.")
@@ -296,25 +315,42 @@ func toolDescription(meta mcpTool, spec mcpSpec) string {
 }
 
 // resultSchema is the structured result every tool returns: the records,
-// the summary line, the notices, and for collections whether more matched.
-func resultSchema(record reflect.Type, collection bool) (*jsonschema.Schema, error) {
-	records, err := jsonschema.ForType(record, &jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
+// the summary line with the details behind it, the notices, and how to
+// reach records left out.
+func resultSchema(meta mcpTool, spec mcpSpec) (*jsonschema.Schema, error) {
+	amounts := &jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
 		reflect.TypeFor[ynab.Amount](): {Type: "number", Description: "Currency units, outflows negative"},
-	}})
+	}}
+	records, err := jsonschema.ForType(meta.record, amounts)
 	if err != nil {
 		return nil, err
 	}
 	properties := map[string]*jsonschema.Schema{
 		"summary": {Type: "string", Description: "The command's closing line: counts and totals over every match, or what a write did or would do"},
-		"notices": {Type: "array", Items: &jsonschema.Schema{Type: "string"}, Description: "Warnings and progress the command reported, such as [future-refill-funding]"},
+		"notices": {Type: "array", Items: &jsonschema.Schema{Type: "string"}, Description: "Warnings and diagnostics the command reported, such as [future-refill-funding], and how to reach records left out; read every one"},
 		"records": {Type: "array", Items: records},
 	}
-	order := []string{"summary", "notices", "records"}
+	order := []string{"summary"}
 	required := []string{"records"}
-	if collection {
-		properties["hasMore"] = &jsonschema.Schema{Type: "boolean", Description: "True when more records matched than were returned"}
-		order = []string{"summary", "hasMore", "notices", "records"}
-		required = append(required, "hasMore")
+	if meta.details != nil {
+		details, err := jsonschema.ForType(meta.details, amounts)
+		if err != nil {
+			return nil, err
+		}
+		details.Description = "The facts behind the summary as numbers"
+		properties["details"] = details
+		order = append(order, "details")
+		required = append(required, "details")
 	}
+	if spec.collection {
+		properties["hasMore"] = &jsonschema.Schema{Type: "boolean", Description: "True when more records matched than were returned"}
+		properties["nextOffset"] = &jsonschema.Schema{Type: "integer", Description: "The offset that returns the next page; present when hasMore is true"}
+		order = append(order, "hasMore", "nextOffset")
+		required = append(required, "hasMore")
+	} else {
+		properties["omittedIds"] = &jsonschema.Schema{Type: "array", Items: &jsonschema.Schema{Type: "string"}, Description: fmt.Sprintf("Present only in the text copy when it leaves records out to stay under %d bytes: the ids of those records, which structuredContent carries in full", mcpTextBudget)}
+		order = append(order, "omittedIds")
+	}
+	order = append(order, "notices", "records")
 	return &jsonschema.Schema{Type: "object", Properties: properties, PropertyOrder: order, Required: required}, nil
 }

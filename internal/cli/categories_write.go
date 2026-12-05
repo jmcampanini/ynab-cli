@@ -133,9 +133,13 @@ func targetDate(text string) (string, error) {
 // dry run: an amount on a category without a target makes a "plan your
 // spending" target, or a "monthly funding" one on a credit card payment
 // category; a date changes the due date without changing the type; a frequency
-// makes it repeat; null removes it. Computed fields such as the
-// underfunded amount are left as they were.
+// makes it repeat; null removes it. When the target changes, the progress
+// the API computes from it, such as the underfunded amount, is left out.
 func previewCategory(category ynab.Category, save ynab.SaveCategory, group ynab.CategoryGroup, creditCard bool) ynab.Category {
+	if changesTarget(save) {
+		category.TargetUnderfunded, category.TargetOverallFunded, category.TargetOverallLeft = nil, nil, nil
+		category.TargetPercentComplete, category.TargetMonthsToAssign = nil, nil
+	}
 	if save.Name != "" {
 		category.Name = save.Name
 	}
@@ -170,6 +174,24 @@ func previewCategory(category ynab.Category, save ynab.SaveCategory, group ynab.
 		category.TargetNeedsWholeAmt = save.TargetNeedsWholeAmt
 	}
 	return category
+}
+
+// changesTarget reports whether a save changes any target field.
+func changesTarget(save ynab.SaveCategory) bool {
+	return save.TargetAmount.Set || save.TargetDate != nil || save.TargetFrequency != "" || save.TargetNeedsWholeAmt != nil
+}
+
+// categoryPreviewNote is the diagnostic a category dry run prints when the
+// target it previews changes.
+const categoryPreviewNote = "dry run: target underfunded, overall_funded, overall_left, percent_complete, and months_to_assign are left out because only the API computes them from the changed target"
+
+// notePreviewedTarget prints categoryPreviewNote when a dry run previews
+// a target the save changes.
+func (s *writeSession) notePreviewedTarget(cmd *cobra.Command, save ynab.SaveCategory, preview ynab.Category) {
+	if s.dryRun && changesTarget(save) && preview.TargetType != nil {
+		// The note is a diagnostic; losing it must not fail the command.
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), categoryPreviewNote)
+	}
 }
 
 // printCategory writes one category as 'categories get' does, followed
@@ -233,4 +255,6 @@ const targetHelp = `Targets:
   only. On a credit card payment category the API supports only --target,
   so --target-frequency and --needs-whole-amount are refused there. A dry
   run previews the target's type, amount, and date from these rules and
-  leaves the computed amounts as they were.`
+  leaves out the progress the API computes from the target: underfunded,
+  overall_funded, overall_left, percent_complete, and months_to_assign,
+  with a note on stderr.`

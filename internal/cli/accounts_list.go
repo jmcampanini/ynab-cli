@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
@@ -100,4 +101,11 @@ func accountRows(records []accountRecord, currency *ynab.CurrencyFormat, colors 
 		rows[i] = row
 	}
 	return rows
+}
+
+var accountsListTool = mcpTool{
+	description: `List the plan's accounts with their type, balance, cleared and uncleared balances, whether each is a plan account or a tracking account, and whether its bank import is linked or in error. Use the names or IDs as account and transfer_to in other tools. Closed accounts are left out unless closed is set.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[accountRecord](),
+	recordDoc:   "Account",
 }

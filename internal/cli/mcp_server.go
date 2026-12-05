@@ -22,10 +22,6 @@ import (
 // mcpEndpoint is the path that serves MCP; every other path is 404.
 const mcpEndpoint = "/mcp"
 
-// outputFormatsURI is the resource that serves the output-formats help
-// topic, the reference for every record field.
-const outputFormatsURI = "ynab://help/output-formats"
-
 // mcpSpecs compiles every exposed command into its tool, in name order.
 func mcpSpecs(deps dependencies) ([]mcpSpec, error) {
 	root := newRoot(deps)
@@ -72,21 +68,14 @@ func newMCPServer(deps dependencies, plan ynab.Plan, configPath string, log io.W
 		&mcp.Implementation{Name: "ynab", Title: "YNAB", Version: Version},
 		&mcp.ServerOptions{
 			Instructions: mcpInstructions(plan),
-			// The tool and resource lists never change while the server
-			// runs, and it sends no log messages.
-			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}, Resources: &mcp.ResourceCapabilities{}},
+			// The tool list never changes while the server runs, and it
+			// sends no log messages.
+			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 		},
 	)
 	for _, spec := range specs {
 		server.AddTool(spec.tool, s.handler(spec))
 	}
-	server.AddResource(&mcp.Resource{
-		URI: outputFormatsURI, Name: "output-formats", Title: "Record fields",
-		Description: "Every record shape the tools return, field by field, from 'ynab help output-formats'",
-		MIMEType:    "text/plain",
-	}, func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: outputFormatsURI, MIMEType: "text/plain", Text: outputFormatsTopic().Long}}}, nil
-	})
 	return server, nil
 }
 
@@ -130,29 +119,31 @@ func mcpInstructions(plan ynab.Plan) string {
 	if plan.CurrencyFormat != nil {
 		currency = ", " + plan.CurrencyFormat.ISOCode
 	}
-	return fmt.Sprintf(`YNAB tools for the plan %q%s: read the register and plan status, approve and record transactions, assign money to categories, and report spending.
+	return fmt.Sprintf(`YNAB tools for the plan %q%s: see what needs attention, read the register and categories, approve and record transactions, assign money to categories, and report spending.
 
 Every tool works on this plan (ID %s) and takes no plan argument.
+
+Start with plans_status: it names each overspent category and each target that still needs money. categories_list, category_groups_list, and accounts_list list what the plan has, so names never need guessing.
 
 Conventions:
 - Amounts are decimal currency units; outflows are negative and inflows positive.
 - Accounts, categories, and payees are named by ID or exact name, matched ignoring case. A category may also be "Group: Name". A name that matches nothing fails and lists the closest names.
 - Dates are YYYY-MM-DD, today, or yesterday. Months are YYYY-MM, YYYY-MM-01, or current, the calendar month in UTC.
-- Write tools apply at once and cannot be undone. Every write tool takes dry_run, which returns the records as the write would leave them, marked dry_run, and changes nothing. Annotations say which tools only read.
+- Write tools apply at once and cannot be undone. Every write tool takes dry_run, which returns the records as the write would leave them, marked dry_run, and changes nothing. A preview leaves out target progress only the API computes, and a notice says so. Annotations say which tools only read.
 
 Results:
-- structuredContent is {summary, hasMore, notices, records}, and the text content is the same object as JSON.
-- records are in the shapes 'ynab help output-formats' documents; the resource %s serves that topic.
-- summary is the command's closing line: counts and totals over every match even when records stop at limit, or what a write did or would do.
-- Collection tools return at most limit records (default %d). hasMore true means more matched: page with offset, raise limit, set all, or narrow the filters.
+- structuredContent holds summary, details, hasMore, nextOffset, notices, and records, as each tool's outputSchema describes; the text content is the same object as JSON.
+- summary is the command's closing line; details carries its numbers, such as a report's totals or the balances a money move changed.
+- Collection tools return at most limit records (default %d). When hasMore is true, call again with offset set to nextOffset, or narrow the filters.
+- The text content stays under %d bytes. When records do not fit, it keeps the first ones and says how to reach the rest: nextOffset for a collection, omittedIds for a write. structuredContent always has every record.
 - notices carry warnings such as [future-refill-funding]; read each one.
 
 Errors are results with isError set, and their text starts with a category:
 - %s: the arguments do not fit the tool's schema or rules; fix them and call again. Nothing was sent.
-- %s: the request was understood but refused, such as a name that matches nothing, an invalid date or amount, or a write that would overdraw its source; the message says what to change.
+- %s: the request was understood but refused, such as a name that matches nothing, an invalid date or amount, or a write its checks stopped; the message says what changed (usually nothing) and what to do instead.
 - %s: the YNAB API failed, refused the request, or could not be reached; the message says whether to retry, and rate limits say to wait.
 A write that fails partway lists what it applied before the failure.`,
-		plan.Name, currency, plan.ID, outputFormatsURI, config.DefaultMCPRecordLimit, errInvalidArguments, errRejected, errAPI)
+		plan.Name, currency, plan.ID, config.DefaultMCPRecordLimit, mcpTextBudget, errInvalidArguments, errRejected, errAPI)
 }
 
 // mcpHandler serves the MCP endpoint statelessly: every POST carries one

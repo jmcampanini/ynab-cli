@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -75,4 +76,11 @@ Two requests: the plans endpoint, then the categories endpoint.
 	output.bindRead(command, true)
 	command.Flags().BoolVar(&includeHidden, "hidden", false, "Include hidden groups and count hidden categories")
 	return command
+}
+
+var categoryGroupsListTool = mcpTool{
+	description: `List the plan's category groups with how many categories each holds: the groups categories_update can move a category into, and the "Group" part of a "Group: Name" category name. Hidden groups are left out unless hidden is set.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[categoryGroupRecord](),
+	recordDoc:   "Category group",
 }

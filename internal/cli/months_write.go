@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jmcampanini/ynab-cli/internal/categoryview"
@@ -133,14 +134,20 @@ func (ms *monthSession) available(source moneySource) ynab.Amount {
 }
 
 // checkAvailable refuses taking amount from a source that has less,
-// unless --force was given.
-func (ms *monthSession) checkAvailable(source moneySource, amount ynab.Amount, force bool) error {
+// unless --force was given. smaller names the smaller request the command
+// can make instead, such as "fund fewer categories"; empty when it has
+// none.
+func (ms *monthSession) checkAvailable(source moneySource, amount ynab.Amount, force bool, smaller string) error {
 	available := ms.available(source)
 	if force || available >= amount {
 		return nil
 	}
+	if smaller != "" {
+		smaller += ", or "
+	}
 	currency := ms.plan.CurrencyFormat
-	return fmt.Errorf("%s has %s available in %s, less than %s; pass --force to take it anyway", source.name(), available.Format(currency), ms.shortMonth(), amount.Format(currency))
+	return fmt.Errorf("no money moved: %s has %s available in %s, less than the %s needed; %stake it from another source with --from; --force takes it anyway and leaves %s negative",
+		source.name(), available.Format(currency), ms.shortMonth(), amount.Format(currency), smaller, source.name())
 }
 
 // assignment is one assigned-amount write: the category's row before the
@@ -157,7 +164,8 @@ func (w assignment) delta() ynab.Amount {
 
 // preview applies the write arithmetically, as a dry run shows it:
 // available moves by the delta, and an underfunded amount shrinks by it
-// down to zero.
+// down to zero. The target's overall funded and left amounts and percent
+// complete are left out, since only the API computes them.
 func (w assignment) preview() ynab.Category {
 	after := w.before.category
 	delta := w.delta()
@@ -167,7 +175,60 @@ func (w assignment) preview() ynab.Category {
 		underfunded := max(0, *after.TargetUnderfunded-delta)
 		after.TargetUnderfunded = &underfunded
 	}
+	after.TargetOverallFunded, after.TargetOverallLeft, after.TargetPercentComplete = nil, nil, nil
 	return after
+}
+
+// monthPreviewNote is the diagnostic a month write's dry run prints when
+// a row it previews has a target.
+const monthPreviewNote = "dry run: target overall_funded, overall_left, and percent_complete are left out because only the API computes them; underfunded shrinks by the amount assigned"
+
+// monthWriteDetails are the facts behind a month write's summary: the
+// money's source with its balance before and after, and each category's
+// assigned amount before and after.
+type monthWriteDetails struct {
+	Month   string           `json:"month" jsonschema:"YYYY-MM the write changes"`
+	Total   ynab.Amount      `json:"total" jsonschema:"the total amount assigned"`
+	Source  moneyBalance     `json:"source" jsonschema:"where the money came from"`
+	Changes []assignedChange `json:"changes" jsonschema:"each category's assigned amount, in the order written; empty when nothing needed money"`
+}
+
+// moneyBalance is a money source with what it had available before the
+// write and what it has after.
+type moneyBalance struct {
+	ID              string      `json:"id,omitempty" jsonschema:"category id; omitted for ready to assign"`
+	Name            string      `json:"name" jsonschema:"\"Group: Name\", or \"ready to assign\""`
+	AvailableBefore ynab.Amount `json:"available_before" jsonschema:"amount available before the write"`
+	AvailableAfter  ynab.Amount `json:"available_after" jsonschema:"amount available after the write; negative when the write overdraws it"`
+}
+
+// assignedChange is one category's assigned amount before and after.
+type assignedChange struct {
+	ID             string      `json:"id" jsonschema:"category id"`
+	Name           string      `json:"name" jsonschema:"\"Group: Name\""`
+	AssignedBefore ynab.Amount `json:"assigned_before" jsonschema:"amount assigned before the write"`
+	AssignedAfter  ynab.Amount `json:"assigned_after" jsonschema:"amount assigned after the write"`
+	Change         ynab.Amount `json:"change" jsonschema:"assigned_after minus assigned_before"`
+}
+
+// noteMoneyMove reports a month write's source balance and assigned
+// changes to a caller that asked for details.
+func (ms *monthSession) noteMoneyMove(cmd *cobra.Command, source moneySource, total ynab.Amount, writes []assignment) {
+	balance := moneyBalance{Name: source.name(), AvailableBefore: ms.available(source), AvailableAfter: ms.available(source) - total}
+	if !source.readyToAssign {
+		balance.ID = source.category.category.ID
+	}
+	changes := []assignedChange{}
+	for _, write := range writes {
+		if !source.readyToAssign && source.same(moneySource{category: write.before}) {
+			continue
+		}
+		changes = append(changes, assignedChange{
+			ID: write.before.category.ID, Name: write.before.qualifiedName(),
+			AssignedBefore: write.before.category.Assigned, AssignedAfter: write.assigned, Change: write.delta(),
+		})
+	}
+	noteDetails(cmd, monthWriteDetails{Month: ms.shortMonth(), Total: total, Source: balance, Changes: changes})
 }
 
 // reversal is the assign command that undoes the write, with the plan,
@@ -203,6 +264,10 @@ func (ms *monthSession) apply(cmd *cobra.Command, output outputFlags, writes []a
 			}
 		}
 		records = append(records, categoryview.NewRecord(after, write.before.group, ms.apiMonth))
+	}
+	if ms.dryRun && slices.ContainsFunc(records, func(record categoryview.Record) bool { return record.Target != nil }) {
+		// The note is a diagnostic; losing it must not fail the command.
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), monthPreviewNote)
 	}
 	return ms.printCategories(cmd, output, records, summary)
 }
@@ -261,7 +326,9 @@ const monthWriteHelp = `Month writes:
   output and to stderr with --jsonl or --csv, which print no records. A
   dry run makes the reads, applies the arithmetic, and prints the rows as
   they would be: assigned and available move by the change, and an
-  underfunded amount shrinks by it. CATEGORY is an ID, an exact name, or
+  underfunded amount shrinks by it; the target's overall_funded,
+  overall_left, and percent_complete, which only the API computes, are
+  left out, with a note on stderr. CATEGORY is an ID, an exact name, or
   "Group: Name" as in 'categories get'; credit card payment categories
   are allowed, internal ones are not. ready-to-assign, matched ignoring
   case, names the month's unassigned money.`

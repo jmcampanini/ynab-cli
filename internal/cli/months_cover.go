@@ -47,7 +47,7 @@ then one or two writes, the source first.
 				return fmt.Errorf("--from names %s, the category to cover", target.qualifiedName())
 			}
 			shortfall := -target.category.Available
-			if err := ms.checkAvailable(source, shortfall, force); err != nil {
+			if err := ms.checkAvailable(source, shortfall, force, ""); err != nil {
 				return err
 			}
 

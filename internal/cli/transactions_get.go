@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"reflect"
+
 	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/spf13/cobra"
 )
@@ -49,4 +51,12 @@ names transfer targets), then the transaction.
 	}
 	output.bindRead(command, false)
 	return command
+}
+
+var transactionsGetTool = mcpTool{
+	description: `Show one transaction by ID with every field, a split with its lines. Use it to check a transaction after a write, or to read one a write's omittedIds names.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[transactionRecord](),
+	recordDoc:   "Transaction",
+	operand:     &mcpOperand{name: "id", description: "The transaction's ID"},
 }

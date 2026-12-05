@@ -195,7 +195,7 @@ var transactionsCreateTool = mcpTool{
 		"memo":      {description: "Memo text"},
 		"approved":  {value: boolValue{}, description: "Whether the transaction is approved; false, awaiting approval, by default"},
 		"flag":      {description: "Flag color"},
-		"import-id": {description: "Import ID, at most 36 characters; the API refuses one already on a transaction"},
-		"split":     {name: "splits", value: splitLinesValue{}, description: "The lines of a split transaction, which must sum to amount. Cannot be combined with category"},
+		"import-id": {value: textValue{maxLength: maxImportIDLength}, description: "Import ID, at most 36 characters; the API refuses one already on a transaction"},
+		"split":     {name: "splits", value: splitLinesValue{}, description: "The lines of a split transaction, two or more, which must sum to amount. Cannot be combined with category"},
 	},
 }

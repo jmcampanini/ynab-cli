@@ -115,8 +115,9 @@ or the exact name, matched case-insensitively; categories also take
 "Group: Name". --category and --payee match a transaction whose own
 category or payee matches, or any line of a split that does; the whole
 transaction is shown and the summary totals only the matching lines.
---since and --until bound the date range; --month is that month's range.
-Without --since or --month the API returns one year back. --unapproved
+--since and --until bound the date range; --month is that month's range,
+and with --since or --until the range is where they overlap. Without
+--since or --month the API returns one year back. --unapproved
 and --uncategorized keep transactions awaiting approval or a category.
 --uncategorized excludes tracking-account transactions and transfers
 between plan accounts, since those do not need categories.
@@ -229,6 +230,8 @@ compact JSON in the subtransactions cell, with one row per transaction.
 
 			summary := transactionSummary(len(records), total, filters.byName(), plan.CurrencyFormat)
 			noteSummary(cmd, summary)
+			since, until := filters.Range()
+			noteDetails(cmd, listDetails{Matched: len(records), Total: total, MatchingLinesOnly: filters.byName(), Since: since, Until: until})
 			records = limitRecords(&output, records)
 			out := cmd.OutOrStdout()
 			if output.machine() {
@@ -279,6 +282,16 @@ func containsFold(text, substring string) bool {
 	return strings.Contains(strings.ToLower(text), strings.ToLower(substring))
 }
 
+// listDetails are the facts behind the summary line of a transaction
+// listing, for every match whatever the limit.
+type listDetails struct {
+	Matched           int         `json:"matched" jsonschema:"transactions matching the filters, including any past the limit"`
+	Total             ynab.Amount `json:"total" jsonschema:"net amount of every match, or of the matching split lines when matching_lines_only"`
+	MatchingLinesOnly bool        `json:"matching_lines_only" jsonschema:"true when a category or payee filter makes total count only the matching split lines"`
+	Since             string      `json:"since,omitempty" jsonschema:"first date searched, YYYY-MM-DD; omitted when the API's one-year default window applies"`
+	Until             string      `json:"until,omitempty" jsonschema:"last date searched, YYYY-MM-DD; omitted when the range has no end"`
+}
+
 // transactionSummary is the count line under a transaction table: the
 // count and the net total, or the total of the matching lines when a
 // category or payee filter selected them.
@@ -290,10 +303,11 @@ func transactionSummary(count int, total ynab.Amount, matchingLines bool, curren
 }
 
 var transactionsListTool = mcpTool{
-	description: `Search the plan's register and return the matching transactions, oldest first. Filters combine with AND: account, category, payee, a date range (since and until, or month), unapproved, uncategorized, cleared, flag, memo text, and signed amount bounds. Without since or month the API looks back one year, and since records come oldest first, set since or month to see recent activity. A split is one record with its lines in subtransactions, and category and payee filters match a split by any of its lines. The summary gives the count and net total of every match, even when records stop at limit; under a category or payee filter it totals only the matching lines. For totals by category or payee over a period, reports_spending is cheaper.`,
+	description: `Search the plan's register and return the matching transactions, oldest first. Filters combine with AND: account, category, payee, a date range (since and until, or month), unapproved, uncategorized, cleared, flag, memo text, and signed amount bounds. month and since or until combine to the dates where they overlap, which details echoes as since and until. Without since or month the API looks back one year, and since records come oldest first, set since or month to see recent activity. A split is one record with its lines in subtransactions, and category and payee filters match a split by any of its lines. details gives the count and net total of every match, even when records stop at limit; under a category or payee filter the total counts only the matching lines. For totals by category or payee over a period, reports_spending is cheaper.`,
 	effect:      mcpReads,
 	record:      reflect.TypeFor[transactionRecord](),
 	recordDoc:   "Transaction",
+	details:     reflect.TypeFor[listDetails](),
 	args: map[string]mcpArg{
 		"account":       {description: "Only this account: an account ID or exact name, matched ignoring case"},
 		"category":      {description: `Only transactions in this category, or splits with a line in it: a category ID, exact name, or "Group: Name"`},

@@ -70,7 +70,7 @@ assigned $450.00 to Fun: Dining Out for 2026-09
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantJSONL := `{"id":"c2","name":"Rent","group":"Bills","group_id":"g1","month":"2026-09","hidden":false,"internal":false,"assigned":1520.00,"activity":-1500.00,"available":20.00,"target":{"type":"MF","amount":1500.00,"cadence":1,"cadence_frequency":1,"created_month":"2024-01","percent_complete":100,"months_to_assign":1,"underfunded":0.00,"overall_funded":1500.00,"overall_left":0.00},"dry_run":true}` + "\n"
+	wantJSONL := `{"id":"c2","name":"Rent","group":"Bills","group_id":"g1","month":"2026-09","hidden":false,"internal":false,"assigned":1520.00,"activity":-1500.00,"available":20.00,"target":{"description":"monthly funding (MF): 1500.00 monthly, due on the last day of the month","type":"MF","amount":1500.00,"cadence":1,"cadence_frequency":1,"created_month":"2024-01","months_to_assign":1,"underfunded":0.00},"dry_run":true}` + "\n"
 	if jsonl != wantJSONL {
 		t.Errorf("assign --add --dry-run --jsonl =\n%s\nwant\n%s", jsonl, wantJSONL)
 	}
@@ -102,8 +102,8 @@ func TestMonthsMoveWritesSourceThenTarget(t *testing.T) {
 			"past available forced", []string{"50", "--from", "Dining Out", "--to", "Rent", "--force", "--month", "2026-08"},
 			[]string{`PATCH /plans/p1/months/2026-08-01/categories/c3 {"category":{"budgeted":150000}}`, `PATCH /plans/p1/months/2026-08-01/categories/c2 {"category":{"budgeted":1550000}}`}, "",
 		},
-		{"from ready to assign below the amount", []string{"10", "--from", "ready-to-assign", "--to", "Rent"}, nil, "ready to assign has -$500.00 available in 2026-09, less than $10.00; pass --force"},
-		{"past available", []string{"50", "--from", "Dining Out", "--to", "Rent"}, nil, "Fun: Dining Out has -$25.00 available in 2026-09, less than $50.00; pass --force"},
+		{"from ready to assign below the amount", []string{"10", "--from", "ready-to-assign", "--to", "Rent"}, nil, "no money moved: ready to assign has -$500.00 available in 2026-09, less than the $10.00 needed; move less, or take it from another source with --from; --force takes it anyway and leaves ready to assign negative"},
+		{"past available", []string{"50", "--from", "Dining Out", "--to", "Rent"}, nil, "no money moved: Fun: Dining Out has -$25.00 available in 2026-09, less than the $50.00 needed; move less"},
 		{"both ready to assign", []string{"10", "--from", "ready-to-assign", "--to", "Ready-To-Assign"}, nil, "both ready-to-assign"},
 		{"same category", []string{"10", "--from", "Rent", "--to", "Bills: Rent"}, nil, "both name Bills: Rent"},
 		{"zero amount", []string{"0", "--from", "Visa", "--to", "Rent"}, nil, "AMOUNT must be positive"},
@@ -156,7 +156,7 @@ moved $10.00 from Credit Card Payments: Visa to Bills: Rent in 2026-09
 	}
 	wantDry := `id,name,group,group_id,month,hidden,internal,note,assigned,activity,available,target,dry_run
 c6,Visa,Credit Card Payments,g4,2026-09,false,false,,-2.19,97.81,-2.19,,true
-c5,Internet,Wishes,g3,2026-09,true,false,,100.00,0.00,200.00,"{""type"":""TBD"",""amount"":500.00,""date"":""2027-01-01"",""created_month"":""2026-05"",""percent_complete"":20,""months_to_assign"":4,""underfunded"":0.00,""overall_funded"":100.00,""overall_left"":400.00}",true
+c5,Internet,Wishes,g3,2026-09,true,false,,100.00,0.00,200.00,"{""description"":""target balance by date (TBD): 500.00, due by 2027-01-01"",""type"":""TBD"",""amount"":500.00,""date"":""2027-01-01"",""created_month"":""2026-05"",""months_to_assign"":4,""underfunded"":0.00}",true
 `
 	if dry != wantDry {
 		t.Errorf("move --dry-run --csv =\n%s\nwant\n%s", dry, wantDry)
@@ -221,7 +221,7 @@ func TestMonthsCoverMovesExactlyTheShortfall(t *testing.T) {
 			"covered Fun: Dining Out with $25.00 from ready to assign in 2026-09\n", "",
 		},
 		{"nothing to cover", []string{"Rent", "--from", "Visa"}, nil, "nothing to cover: Bills: Rent has $0.00 available in 2026-09\n", ""},
-		{"from ready to assign below the shortfall", []string{"Dining Out", "--from", "ready-to-assign"}, nil, "", "ready to assign has -$500.00 available in 2026-09, less than $25.00"},
+		{"from ready to assign below the shortfall", []string{"Dining Out", "--from", "ready-to-assign"}, nil, "", "no money moved: ready to assign has -$500.00 available in 2026-09, less than the $25.00 needed; take it from another source with --from"},
 		{"from itself", []string{"Dining Out", "--from", "Fun: Dining Out"}, nil, "", "the category to cover"},
 	}
 	for _, tc := range cases {
@@ -285,8 +285,8 @@ func TestMonthsFundAssignsWhatTargetsNeed(t *testing.T) {
 			[]string{`PATCH /plans/p1/months/2026-09-01/categories/c6 {"category":{"budgeted":-2190}}`, `PATCH /plans/p1/months/2026-09-01/categories/c5 {"category":{"budgeted":100000}}`},
 			"funded 1 category with $100.00 from Credit Card Payments: Visa in 2026-09\n", "",
 		},
-		{"source below the total", []string{"Wishes: Internet", "--from", "Visa"}, nil, "", "Credit Card Payments: Visa has $97.81 available in 2026-09, less than $100.00"},
-		{"ready to assign below the total", []string{"Wishes: Internet"}, nil, "", "ready to assign has -$500.00 available in 2026-09, less than $100.00"},
+		{"source below the total", []string{"Wishes: Internet", "--from", "Visa"}, nil, "", "no money moved: Credit Card Payments: Visa has $97.81 available in 2026-09, less than the $100.00 needed; fund fewer categories"},
+		{"ready to assign below the total", []string{"Wishes: Internet"}, nil, "", "no money moved: ready to assign has -$500.00 available in 2026-09, less than the $100.00 needed; fund fewer categories"},
 		{"no target", []string{"Dining Out"}, nil, "", `category "Dining Out" has no target to fund`},
 		{"source among the targets", []string{"Wishes: Internet", "--from", "Wishes: Internet"}, nil, "", "one of the categories to fund"},
 		{"names and the sweep", []string{"Rent", "--all-underfunded"}, nil, "", "not both"},

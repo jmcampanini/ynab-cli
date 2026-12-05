@@ -47,12 +47,15 @@ ignored. Every write tool takes dry_run to preview, and every tool
 carries MCP annotations (readOnlyHint, destructiveHint, idempotentHint,
 openWorldHint) so a client can disable or confirm the writes.
 
-A tool returns its records with the command's summary line and any
-warnings it wrote to stderr; a collection tool returns at most ` + fmt.Sprint(config.DefaultMCPRecordLimit) + `
-records unless the call sets limit or all. A failed call returns an
-error result naming its category. The server instructions describe
-these conventions, and the resource ynab://help/output-formats serves
-'ynab help output-formats'.
+A tool returns its records with the command's summary line, the numbers
+behind it where the command reports them, and any warnings it wrote to
+stderr. A collection tool returns at most ` + fmt.Sprint(config.DefaultMCPRecordLimit) + ` records unless the call
+sets limit or all, with the offset of the next page. A result's text
+copy stays under ` + fmt.Sprint(mcpTextBudget) + ` bytes: past that it keeps the records that fit
+and names how to reach the rest, while the structured result keeps every
+record. A failed call returns an error result naming its category. The
+server instructions describe these conventions, and each tool's output
+schema describes its record fields from 'ynab help output-formats'.
 
 Once listening, the server writes "serving plan NAME on URL" to stderr,
 then one line per tool call: the tool, the protocol revision, ok or the

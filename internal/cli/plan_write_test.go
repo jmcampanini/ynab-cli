@@ -151,11 +151,11 @@ target cadence      monthly
 target day          last day of the month
 target rollover
 target created      2024-01
-target progress     100%
-target months left  1
-target underfunded  $0.00
-target funded       $1,500.00
-target left         $0.00
+target progress
+target months left
+target underfunded
+target funded
+target left
 target snoozed
 
 dry run, nothing changed: would update category "Bills: Rent"
@@ -168,7 +168,7 @@ dry run, nothing changed: would update category "Bills: Rent"
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantCreated := `{"id":"","name":"Water","group":"Bills","group_id":"g1","month":"2026-09","hidden":false,"internal":false,"assigned":0.00,"activity":0.00,"available":0.00,"target":{"type":"NEED","amount":40.00,"date":"2027-06-01"},"dry_run":true}` + "\n"
+	wantCreated := `{"id":"","name":"Water","group":"Bills","group_id":"g1","month":"2026-09","hidden":false,"internal":false,"assigned":0.00,"activity":0.00,"available":0.00,"target":{"description":"plan your spending (NEED): 40.00, due by 2027-06-01","type":"NEED","amount":40.00,"date":"2027-06-01"},"dry_run":true}` + "\n"
 	if created != wantCreated {
 		t.Errorf("create --dry-run --jsonl =\n%s\nwant\n%s", created, wantCreated)
 	}
@@ -177,7 +177,7 @@ dry run, nothing changed: would update category "Bills: Rent"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(card, `"target":{"type":"MF","amount":100.00}`) {
+	if !strings.Contains(card, `"target":{"description":"monthly funding (MF): 100.00","type":"MF","amount":100.00}`) {
 		t.Errorf("credit card update --dry-run --jsonl = %s, want an MF target", card)
 	}
 

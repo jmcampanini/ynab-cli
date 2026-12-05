@@ -38,10 +38,13 @@ const (
 // and notices ahead of the records, so a client that cuts the middle of a
 // long text still shows them.
 type mcpResult struct {
-	Summary string            `json:"summary,omitempty"`
-	HasMore *bool             `json:"hasMore,omitempty"`
-	Notices []string          `json:"notices,omitempty"`
-	Records []json.RawMessage `json:"records"`
+	Summary    string            `json:"summary,omitempty"`
+	Details    any               `json:"details,omitempty"`
+	HasMore    *bool             `json:"hasMore,omitempty"`
+	NextOffset *int              `json:"nextOffset,omitempty"`
+	OmittedIDs []string          `json:"omittedIds,omitempty"`
+	Notices    []string          `json:"notices,omitempty"`
+	Records    []json.RawMessage `json:"records"`
 }
 
 // mcpCall is one tool call turned into a command line, before it runs.
@@ -128,10 +131,10 @@ func (s mcpSpec) commandLine(raw json.RawMessage, server []string) (mcpCall, err
 
 // mcpRun is what one in-process run of a command left behind.
 type mcpRun struct {
-	stdout  bytes.Buffer
-	stderr  bytes.Buffer
-	summary string
-	err     error
+	stdout bytes.Buffer
+	stderr bytes.Buffer
+	note   runNote
+	err    error
 }
 
 // execute runs the command line on a command tree of its own, so calls
@@ -143,7 +146,7 @@ func execute(ctx context.Context, deps dependencies, args []string) *mcpRun {
 	root.SetIn(bytes.NewReader(nil))
 	root.SetOut(&run.stdout)
 	root.SetErr(&run.stderr)
-	run.err = root.ExecuteContext(withSummaryNote(ctx, &run.summary))
+	run.err = root.ExecuteContext(withRunNote(ctx, &run.note))
 	return run
 }
 
@@ -167,19 +170,62 @@ func (s mcpSpec) result(call mcpCall, run *mcpRun) *mcp.CallToolResult {
 		return errorResult(fmt.Sprintf("%s: the command's output could not be read: %v", errRejected, parseErr))
 	}
 
-	result := mcpResult{Summary: run.summary, Notices: notices, Records: records[min(call.offset, len(records)):]}
+	result := mcpResult{Summary: run.note.summary, Details: run.note.details, Notices: notices, Records: records[min(call.offset, len(records)):]}
 	if s.collection {
 		result.HasMore = &hasMore
 		if hasMore {
-			result.Notices = append(result.Notices, fmt.Sprintf(
-				"More records match than were returned. Call again with offset %d for the next page, raise limit, set all, or narrow the filters.",
-				call.offset+len(result.Records)))
+			next := call.offset + len(result.Records)
+			result.NextOffset = &next
+			result.Notices = append(result.Notices, fmt.Sprintf("More records match than were returned. Call again with offset %d for the next page, or narrow the filters.", next))
 		}
 	}
 	return &mcp.CallToolResult{
-		Content:           []mcp.Content{&mcp.TextContent{Text: compactJSON(result)}},
+		Content:           []mcp.Content{&mcp.TextContent{Text: s.textCopy(result, call.offset)}},
 		StructuredContent: result,
 	}
+}
+
+// textCopy is the result as JSON text. Past mcpTextBudget it keeps the
+// records that fit and says how to reach the rest: the next offset for a
+// collection, or the ids left out for a write.
+func (s mcpSpec) textCopy(result mcpResult, offset int) string {
+	text := compactJSON(result)
+	if len(text) <= mcpTextBudget {
+		return text
+	}
+	all := result.Records
+	for kept := len(all) - 1; kept >= 0; kept-- {
+		trimmed := result
+		trimmed.Records = all[:kept]
+		trimmed.Notices = slices.Clone(result.Notices)
+		if s.collection {
+			more, next := true, offset+kept
+			trimmed.HasMore, trimmed.NextOffset = &more, &next
+			trimmed.Notices = append(slices.DeleteFunc(trimmed.Notices, func(notice string) bool { return strings.HasPrefix(notice, "More records match") }),
+				fmt.Sprintf("This text holds %d of the %d records returned, to stay under %d bytes; structuredContent has them all. Call again with offset %d for the rest.", kept, len(all), mcpTextBudget, next))
+		} else {
+			trimmed.OmittedIDs = recordIDs(all[kept:])
+			trimmed.Notices = append(trimmed.Notices, fmt.Sprintf("This text holds %d of the %d records the write returned, to stay under %d bytes; structuredContent has them all, and omittedIds lists the rest.", kept, len(all), mcpTextBudget))
+		}
+		if text = compactJSON(trimmed); len(text) <= mcpTextBudget {
+			return text
+		}
+	}
+	return text
+}
+
+// recordIDs are the id fields of records, in order.
+func recordIDs(records []json.RawMessage) []string {
+	ids := make([]string, 0, len(records))
+	for _, record := range records {
+		var keyed struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(record, &keyed) == nil && keyed.ID != "" {
+			ids = append(ids, keyed.ID)
+		}
+	}
+	return ids
 }
 
 // records reads the command's machine output: the --json envelope, or
@@ -217,7 +263,7 @@ func (r *mcpRun) notices() []string {
 	var notices []string
 	for line := range strings.Lines(r.stderr.String()) {
 		line = strings.TrimSpace(line)
-		if line != "" && line != r.summary {
+		if line != "" && line != r.note.summary {
 			notices = append(notices, line)
 		}
 	}

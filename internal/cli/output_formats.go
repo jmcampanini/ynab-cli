@@ -84,6 +84,9 @@ categories update, months assign, move, cover, fund):
   activity            amount
   available           amount; negative when overspent
   target              object; omitted when the category has no target
+    description         the target in words, such as "plan your spending
+                        (NEED): 800.00 monthly, set aside the full
+                        amount each period"
     type                TB, TBD, MF, NEED, or DEBT
     amount              amount
     date                YYYY-MM-DD; omitted unless the type has one
@@ -106,8 +109,12 @@ categories update, months assign, move, cover, fund):
                       --dry-run; omitted otherwise in JSONL and false in
                       CSV. A month write's dry run applies the change
                       arithmetically to assigned, available, and
-                      underfunded; a category create or update's dry run
-                      previews the target's type, amount, and date.
+                      underfunded, and leaves out overall_funded,
+                      overall_left, and percent_complete; a category
+                      create or update's dry run previews the target's
+                      type, amount, and date, and leaves out the progress
+                      the API computes from a changed target. Either
+                      notes what it left out on stderr.
   In CSV target is one compact JSON cell, empty without a target.
 
 Category group (category-groups list, create, rename):
@@ -226,13 +233,23 @@ Import (transactions import --jsonl):
   transaction_ids   array of their ids; empty when none
 
 Status (plans status --jsonl):
-  month                   YYYY-MM, the current month
+  month                   YYYY-MM, the month summarized
   ready_to_assign         amount; negative when overassigned
   age_of_money            days; omitted until the plan has one
   overspent_count         categories with available below zero
   overspent_total         amount, the sum of those available amounts
+  overspent               array of those categories; empty when none
+    id                      category id
+    name                    category name
+    group                   category group name
+    amount                  amount available, below zero
   underfunded_count       targets still needing money this month
   underfunded_total       amount
+  underfunded             array of those categories; empty when none
+    id                      category id
+    name                    category name
+    group                   category group name
+    amount                  amount the target still needs this month
   unapproved_count        integer
   uncategorized_count     integer
   import_error_accounts   array of open account names in direct import

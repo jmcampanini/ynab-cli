@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -236,6 +237,16 @@ const unapprovedID = "00000006-0000-4000-8000-00000000010e"
 
 var parityCases = []parityCase{
 	{tool: "plans_status", args: `{}`, cli: []string{"plans", "status", "--json"}},
+	{tool: "plans_status", args: `{"month":"2026-12"}`, cli: []string{"plans", "status", "--json", "--month", "2026-12"}},
+
+	{tool: "categories_list", args: `{}`, cli: []string{"categories", "list", "--json", "--limit", "40"}},
+	{tool: "categories_list", args: `{"month":"2026-12","hidden":true,"limit":10,"offset":5}`,
+		cli: []string{"categories", "list", "--json", "--month", "2026-12", "--hidden", "--limit", "15"}, skip: 5},
+	{tool: "category_groups_list", args: `{"hidden":true}`, cli: []string{"category-groups", "list", "--json", "--hidden", "--limit", "40"}},
+	{tool: "accounts_list", args: `{"closed":true}`, cli: []string{"accounts", "list", "--json", "--closed", "--limit", "40"}},
+	{tool: "transactions_get", args: `{"id":"` + unapprovedID + `"}`, cli: []string{"transactions", "get", unapprovedID, "--json"}},
+	{tool: "transactions_get", args: `{"id":"00000006-0000-4000-8000-ffffffffffff"}`, cli: []string{"transactions", "get", "00000006-0000-4000-8000-ffffffffffff", "--json"},
+		wantStatus: status.ExitFailure, wantError: "api_error: not found: Transaction 00000006-0000-4000-8000-ffffffffffff not found"},
 
 	{tool: "transactions_list", args: `{}`, cli: []string{"transactions", "list", "--json", "--limit", "40"}},
 	{tool: "transactions_list", args: `{"since":"2026-11-01","category":"Groceries","limit":3,"offset":2}`,
@@ -254,8 +265,8 @@ var parityCases = []parityCase{
 		cli: []string{"transactions", "create", "--jsonl", "--allow-writes", "--account", "Visa Rewards", "--date", "yesterday", "--amount", "-100", "--payee", "Costco", "--approved", "--split", "Groceries=-60", "--split", "Household Supplies=-40:towels: paper"}},
 	{tool: "transactions_create", args: `{"account":"Checking","date":"2026-11-20","amount":-50,"transfer_to":"Savings","cleared":"cleared"}`,
 		cli: []string{"transactions", "create", "--jsonl", "--allow-writes", "--account", "Checking", "--date", "2026-11-20", "--amount", "-50", "--transfer-to", "Savings", "--cleared", "cleared"}},
-	{tool: "transactions_create", args: `{"account":"Checking","date":"today","amount":-10,"category":"Groceries","splits":[{"category":"Groceries","amount":-10}]}`,
-		cli: []string{"transactions", "create", "--jsonl", "--allow-writes", "--account", "Checking", "--date", "today", "--amount", "-10", "--category", "Groceries", "--split", "Groceries=-10"}, wantStatus: status.ExitFailure,
+	{tool: "transactions_create", args: `{"account":"Checking","date":"today","amount":-10,"category":"Groceries","splits":[{"category":"Groceries","amount":-6},{"category":"Coffee","amount":-4}]}`,
+		cli: []string{"transactions", "create", "--jsonl", "--allow-writes", "--account", "Checking", "--date", "today", "--amount", "-10", "--category", "Groceries", "--split", "Groceries=-6", "--split", "Coffee=-4"}, wantStatus: status.ExitFailure,
 		wantError: "rejected: splits and category cannot be combined; a split's lines carry the categories"},
 
 	{tool: "transactions_approve", args: `{"all_unapproved":true,"dry_run":true}`,
@@ -290,7 +301,7 @@ var parityCases = []parityCase{
 		cli: []string{"months", "fund", "--jsonl", "Bills: Electric", "--month", "2026-12", "--dry-run"}},
 	{tool: "months_fund", args: `{"all_underfunded":true}`,
 		cli: []string{"months", "fund", "--jsonl", "--allow-writes", "--all-underfunded"}, wantStatus: status.ExitFailure,
-		wantError: "rejected: ready to assign has $1,501.53 available in 2026-11, less than $11,545.62; pass force to take it anyway"},
+		wantError: "rejected: no money moved: ready to assign has $1,501.53 available in 2026-11, less than the $11,545.62 needed; fund fewer categories, or take it from another source with from; force takes it anyway and leaves ready to assign negative"},
 
 	{tool: "reports_spending", args: `{}`, cli: []string{"reports", "spending", "--json", "--limit", "40"}},
 	{tool: "reports_spending", args: `{"by":"payee","since":"2026-09-01","until":"2026-10-31","limit":5}`,
@@ -489,7 +500,8 @@ func TestTheServerSpeaksBothProtocolEras(t *testing.T) {
 				names = append(names, name)
 			}
 			slices.Sort(names)
-			want := []string{"categories_get", "categories_update", "months_fund", "plans_status", "reports_spending", "transactions_approve", "transactions_create", "transactions_list"}
+			want := []string{"accounts_list", "categories_get", "categories_list", "categories_update", "category_groups_list", "months_fund", "plans_status",
+				"reports_spending", "transactions_approve", "transactions_create", "transactions_get", "transactions_list"}
 			if !slices.Equal(names, want) {
 				t.Errorf("tools = %v, want %v", names, want)
 			}
@@ -611,5 +623,75 @@ func TestTheServerFailsBeforeListeningWithoutAPlan(t *testing.T) {
 	}
 	if strings.Contains(run.stderr, "serving plan") {
 		t.Errorf("the server listened before resolving the plan:\n%s", run.stderr)
+	}
+}
+
+// TestDetailsCarryTheSummaryNumbers checks the numbers behind summaries
+// against values read off the seed by hand: a report's totals over its
+// whole range, the dates a month and since overlap to, and a fund's
+// source balance and assigned change.
+func TestDetailsCarryTheSummaryNumbers(t *testing.T) {
+	f := newMCPFixture(t, "")
+	tests := []struct{ tool, args, want string }{
+		{"reports_spending", `{"month":"2026-10","limit":1}`,
+			`{"rows":22,"transactions":63,"outflows":-5492.54,"inflows":6080.57,"net":588.03,"since":"2026-10-01","until":"2026-10-31"}`},
+		{"transactions_list", `{"month":"2026-10","since":"2026-10-15","limit":0}`,
+			`{"matched":37,"total":-524.42,"matching_lines_only":false,"since":"2026-10-15","until":"2026-10-31"}`},
+		{"months_fund", `{"categories":["Coffee"],"dry_run":true}`,
+			`{"month":"2026-11","total":15.00,"source":{"name":"ready to assign","available_before":1501.53,"available_after":1486.53},"changes":[{"id":"00000004-0000-4000-8000-000000000019","name":"Savings Goals: Coffee","assigned_before":60.00,"assigned_after":75.00,"change":15.00}]}`},
+	}
+	for _, test := range tests {
+		f.fake.Reset()
+		var got struct {
+			Details json.RawMessage `json:"details"`
+		}
+		if err := json.Unmarshal([]byte(resultText(t, f.call(t, test.tool, test.args))), &got); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(compact(t, got.Details), compact(t, json.RawMessage(test.want))) {
+			t.Errorf("%s %s details =\n%s\nwant\n%s", test.tool, test.args, got.Details, test.want)
+		}
+	}
+}
+
+// TestLargeResultsKeepTheirTextUnderTheBudget asks for the whole register
+// and checks that the text stops under the budget with the offset of the
+// first record it leaves out, while structuredContent has every record.
+func TestLargeResultsKeepTheirTextUnderTheBudget(t *testing.T) {
+	f := newMCPFixture(t, "")
+	result := f.call(t, "transactions_list", `{"all":true}`)
+	text := resultText(t, result)
+	if len(text) > mcpTextBudget {
+		t.Fatalf("text is %d bytes, over the %d budget", len(text), mcpTextBudget)
+	}
+	var cut toolOutput
+	var next struct {
+		NextOffset int `json:"nextOffset"`
+	}
+	if err := json.Unmarshal([]byte(text), &cut); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(text), &next); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var full toolOutput
+	if err := json.Unmarshal(encoded, &full); err != nil {
+		t.Fatal(err)
+	}
+	if len(full.Records) < 200 || cut.HasMore == nil || !*cut.HasMore || next.NextOffset != len(cut.Records) || len(cut.Records) == 0 {
+		t.Fatalf("structured has %d records; text has %d with hasMore %v and nextOffset %d", len(full.Records), len(cut.Records), cut.HasMore, next.NextOffset)
+	}
+	page := resultText(t, f.call(t, "transactions_list", fmt.Sprintf(`{"all":true,"offset":%d}`, next.NextOffset)))
+	var second toolOutput
+	if err := json.Unmarshal([]byte(page), &second); err != nil {
+		t.Fatal(err)
+	}
+	var first, wanted any
+	if json.Unmarshal(second.Records[0], &first) != nil || json.Unmarshal(full.Records[next.NextOffset], &wanted) != nil || !jsonschema.Equal(first, wanted) {
+		t.Errorf("the page at nextOffset starts with %s, want %s", second.Records[0], full.Records[next.NextOffset])
 	}
 }

@@ -171,6 +171,11 @@ func TestInputSchemasRefuseMalformedArguments(t *testing.T) {
 		{"reports spending", `{"by":"merchant"}`, "by: enum: merchant does not equal any of: [category payee]"},
 		{"transactions approve", `{"ids":[]}`, "ids: minItems"},
 		{"plans status", `{"plan":"Household"}`, `unexpected additional properties ["plan"]`},
+		{"transactions create", `{"account":"A","date":"today","amount":-1,"import_id":"0123456789012345678901234567890123456"}`, "import_id: maxLength"},
+		{"transactions create", `{"account":"A","date":"today","amount":-1,"splits":[{"category":"C","amount":-1}]}`, "splits: minItems"},
+		{"categories update", `{"category":"C","target_amount":0}`, "target_amount: exclusiveMinimum"},
+		{"transactions approve", `{"all_unapproved":false}`, "all_unapproved: enum"},
+		{"months fund", `{"all_underfunded":false}`, "all_underfunded: enum"},
 	}
 	for _, test := range tests {
 		_, err := compiledTool(t, test.path).commandLine(json.RawMessage(test.args), nil)
