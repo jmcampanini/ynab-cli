@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -183,14 +184,84 @@ A write that fails partway lists what it applied; a month write also gives the t
 }
 
 // mcpHandler serves the MCP endpoint statelessly: every POST carries one
-// request, there are no sessions, and GET answers 405.
-func mcpHandler(server *mcp.Server) http.Handler {
+// request, there are no sessions, and GET answers 405. allowedHosts are
+// the extra Host headers a request on a loopback listener may carry, such
+// as the name a reverse proxy forwards.
+func mcpHandler(server *mcp.Server, allowedHosts []string) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle(mcpEndpoint, loopbackOriginsOnly(unsupportedVersionAsJSONRPC(mcp.NewStreamableHTTPHandler(
+	mux.Handle(mcpEndpoint, knownHostsOnly(allowedHosts, loopbackOriginsOnly(unsupportedVersionAsJSONRPC(mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return server },
-		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
-	))))
+		// knownHostsOnly replaces the SDK's own check, which allows no
+		// extra hosts.
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true},
+	)))))
 	return mux
+}
+
+// knownHostsOnly refuses a request that arrived on a loopback listener
+// with a Host header that is neither a loopback name nor one of allowed,
+// against DNS rebinding, as the SDK does for loopback alone. A request on
+// a listener with another address is not checked: whoever reaches that
+// address names it however their network resolves it.
+func knownHostsOnly(allowed []string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+		if !ok || local == nil || !loopbackHost(local.String()) || loopbackHost(r.Host) || hostAllowed(r.Host, allowed) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		http.Error(w, fmt.Sprintf("Forbidden: invalid Host header %q; start the server with --allow-host to answer to it", r.Host), http.StatusForbidden)
+	})
+}
+
+// loopbackHost reports whether a host, with or without a port, is
+// localhost or a loopback address.
+func loopbackHost(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// hostAllowed reports whether a Host header matches an allowed host: the
+// same name and port, or the same name when the allowed host has no port.
+func hostAllowed(hostport string, allowed []string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	for _, entry := range allowed {
+		if strings.EqualFold(entry, hostport) || strings.EqualFold(strings.Trim(entry, "[]"), strings.Trim(host, "[]")) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkAllowedHost refuses an --allow-host value that is not a host name
+// or address with an optional port, such as a URL or a wildcard.
+func checkAllowedHost(entry string) error {
+	host := entry
+	if h, port, err := net.SplitHostPort(entry); err == nil {
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			host = ""
+		} else {
+			host = h
+		}
+	}
+	plain := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune(".-:[]", r)
+	}
+	if host == "" || strings.IndexFunc(host, func(r rune) bool { return !plain(r) }) >= 0 {
+		return flagErrorf("--allow-host %q is not a host; give a name or address such as laptop.example.net, with an optional :port", entry)
+	}
+	return nil
 }
 
 // unsupportedVersionAsJSONRPC answers a request whose

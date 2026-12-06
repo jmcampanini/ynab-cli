@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -21,6 +22,8 @@ import (
 func newMCP(a *app) *cobra.Command {
 	var listen string
 	var piConfig, piWrites, piDirect bool
+	var allowHosts []string
+	var piURL string
 	command := &cobra.Command{
 		Use: "mcp", Short: "Serve the plan to agents as MCP tools over HTTP",
 		Long: `Serve the configured plan to AI agents as Model Context Protocol (MCP)
@@ -34,11 +37,30 @@ The server speaks Streamable HTTP at the path /mcp on --listen, which
 defaults to the loopback address below. It is stateless: each POST
 carries one request, there are no sessions, and GET answers 405. It
 serves MCP 2026-07-28 and, through the initialize handshake, the earlier
-revisions back to 2024-11-05. There is no authentication: anyone who can
-reach the address can read and change the plan, so keep it on loopback.
-A request whose Origin header names a host other than localhost or a
-loopback address is refused with 403, so a web page cannot reach the
-server through DNS rebinding.
+revisions back to 2024-11-05.
+
+The server has no authentication. Whoever can reach its address can read
+and change the plan, so it listens on loopback by default. To reach it
+from another machine, expose it only on a private network you trust,
+such as a VPN or a tailnet, in one of two ways:
+
+  - Listen on the machine's address on that network, such as --listen
+    100.64.0.5:8765. Clients use http://100.64.0.5:8765/mcp or a name
+    that resolves to that address.
+  - Keep the loopback listener and put a reverse proxy on that network
+    in front of it, such as tailscale serve, and name the host the proxy
+    forwards with --allow-host, which may be repeated. Clients use the
+    proxy's URL.
+
+Never listen on a public address, or on 0.0.0.0 or [::] on a machine
+with a public interface, since those listen on every interface. On a
+loopback listener a request whose Host header is neither a loopback
+address nor a host named with --allow-host is refused with 403, so a
+web page cannot reach the server through DNS rebinding. A request whose
+Origin header names a host other than localhost or a loopback address
+is refused with 403 in either shape, also when --allow-host names that
+host, since a page in a browser on the private network is still a web
+page. Agent clients send no Origin header.
 
 At start the server loads the configuration and resolves the plan with
 one request to the plans endpoint; a missing token or plan, or a plan
@@ -100,25 +122,46 @@ the tools most sessions start with.
 address that uses codemode and hides every tool that writes, for an
 agent that should only read. --pi-writes leaves the write tools
 available instead, and --pi-direct declares the three read tools above
-directly. Run 'pi mcp list' to check the file. No read tool and nothing
-in the server instructions names a tool that writes, so hiding them
-leaves no reference to a missing tool.
+directly. The URL in the file is the --listen address, with 127.0.0.1
+for an address that names every interface; --pi-url replaces it with the
+URL a remote client uses, such as the proxy's
+https://laptop.example.net/mcp. pi's documentation asks for https://
+only for a server it sends stored credentials to, which this one never
+needs, so both a plain http:// URL to the machine's address and a
+proxy's https:// URL work. Run 'pi mcp list' to check the file. No read
+tool and nothing in the server instructions names a tool that writes, so
+hiding them leaves no reference to a missing tool.
 
 ` + configHelp,
 		Example: `  ynab mcp
   ynab mcp --listen 127.0.0.1:9000 --plan Household
+  ynab mcp --listen 100.64.0.5:8765
+  ynab mcp --allow-host laptop.example.net
   ynab mcp --pi-config
-  ynab mcp --pi-config --pi-writes --pi-direct`,
+  ynab mcp --pi-config --pi-writes --pi-direct
+  ynab mcp --pi-config --pi-url https://laptop.example.net/mcp`,
 		Args: cobra.NoArgs,
 		RunE: run(func(cmd *cobra.Command, _ []string) error {
 			if listen == "" {
 				return errors.New("--listen needs an address such as 127.0.0.1:8765")
 			}
-			if !piConfig && (piWrites || piDirect) {
-				return flagErrorf("--pi-writes and --pi-direct shape --pi-config; give --pi-config")
+			if !piConfig && (piWrites || piDirect || cmd.Flags().Changed("pi-url")) {
+				return flagErrorf("--pi-writes, --pi-direct, and --pi-url shape --pi-config; give --pi-config")
+			}
+			for _, host := range allowHosts {
+				if err := checkAllowedHost(host); err != nil {
+					return err
+				}
 			}
 			if piConfig {
-				text, err := mcpPiConfig(listen, piWrites, piDirect)
+				endpoint := "http://" + clientAddress(listen) + mcpEndpoint
+				if cmd.Flags().Changed("pi-url") {
+					var err error
+					if endpoint, err = piEndpoint(piURL); err != nil {
+						return err
+					}
+				}
+				text, err := mcpPiConfig(endpoint, piWrites, piDirect)
 				if err != nil {
 					return err
 				}
@@ -127,6 +170,11 @@ leaves no reference to a missing tool.
 				}
 				if !piWrites {
 					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "the write tools are hidden; ynab mcp --pi-config --pi-writes prints the same file with them available")
+				}
+				// A loopback URL reaches only this machine, though the server
+				// may be meant for others behind a proxy or on every interface.
+				if remote := len(allowHosts) > 0 || listenEverywhere(listen); remote && !cmd.Flags().Changed("pi-url") {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "the URL is %s; for a client on another machine, give --pi-url with the URL it uses\n", endpoint)
 				}
 				return nil
 			}
@@ -152,7 +200,7 @@ leaves no reference to a missing tool.
 			}
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "serving plan %q on http://%s%s\n", plan.Name, listener.Addr(), mcpEndpoint)
 			httpServer := &http.Server{
-				Handler:           mcpHandler(server),
+				Handler:           mcpHandler(server, allowHosts),
 				ReadHeaderTimeout: 10 * time.Second,
 				ReadTimeout:       30 * time.Second,
 				IdleTimeout:       2 * time.Minute,
@@ -171,6 +219,8 @@ leaves no reference to a missing tool.
 		}
 		c.Parent().HelpFunc()(c, args)
 	})
+	command.Flags().StringArrayVar(&allowHosts, "allow-host", nil, "Also answer to this Host header on a loopback listener, such as a reverse proxy's name; repeatable")
+	command.Flags().StringVar(&piURL, "pi-url", "", "With --pi-config, the URL the client uses instead of the --listen address")
 	command.Flags().BoolVar(&piConfig, "pi-config", false, "Print a pi mcp.json for the server, with codemode and the write tools hidden")
 	command.Flags().BoolVar(&piWrites, "pi-writes", false, "With --pi-config, leave the write tools available")
 	command.Flags().BoolVar(&piDirect, "pi-direct", false, "With --pi-config, declare "+strings.Join(mcpDirectTools, ", ")+" directly")
@@ -271,10 +321,33 @@ func clientAddress(listen string) string {
 	return net.JoinHostPort(host, port)
 }
 
-// mcpPiConfig is a pi mcp.json that reaches the server at listen through
+// listenEverywhere reports whether a listen address names every
+// interface, as an empty host, 0.0.0.0, or [::] does.
+func listenEverywhere(listen string) bool {
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return host == "" || ip != nil && ip.IsUnspecified()
+}
+
+// piEndpoint checks a --pi-url and adds the /mcp path when it names none.
+func piEndpoint(raw string) (string, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != "http" && parsed.Scheme != "https" || parsed.Host == "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", flagErrorf("--pi-url %q is not an http:// or https:// URL such as https://laptop.example.net/mcp", raw)
+	}
+	if parsed.Path == "" || parsed.Path == "/" {
+		parsed.Path = mcpEndpoint
+	}
+	return parsed.String(), nil
+}
+
+// mcpPiConfig is a pi mcp.json that reaches the server at endpoint through
 // codemode. Unless writes is set it hides every tool that writes; with
 // direct it declares mcpDirectTools directly.
-func mcpPiConfig(listen string, writes, direct bool) ([]byte, error) {
+func mcpPiConfig(endpoint string, writes, direct bool) ([]byte, error) {
 	exposure := map[string]string{}
 	if direct {
 		for _, name := range mcpDirectTools {
@@ -291,7 +364,7 @@ func mcpPiConfig(listen string, writes, direct bool) ([]byte, error) {
 		}
 	}
 	server := map[string]any{
-		"url":         "http://" + clientAddress(listen) + mcpEndpoint,
+		"url":         endpoint,
 		"description": description,
 		"exposure":    "codemode",
 	}

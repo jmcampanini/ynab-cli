@@ -228,7 +228,7 @@ func TestPiConfigHidesExactlyTheWriteTools(t *testing.T) {
 	root.SetArgs([]string{"mcp", "--pi-writes"})
 	root.SetOut(io.Discard)
 	root.SetErr(io.Discard)
-	if err := root.Execute(); err == nil || err.Error() != "--pi-writes and --pi-direct shape --pi-config; give --pi-config" {
+	if err := root.Execute(); err == nil || err.Error() != "--pi-writes, --pi-direct, and --pi-url shape --pi-config; give --pi-config" {
 		t.Errorf("--pi-writes alone = %v, want a refusal", err)
 	}
 }
