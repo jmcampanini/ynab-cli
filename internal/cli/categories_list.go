@@ -2,11 +2,11 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/categoryview"
 	"github.com/jmcampanini/ynab-cli/internal/dates"
 	"github.com/jmcampanini/ynab-cli/internal/render"
-	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
 	"github.com/spf13/cobra"
 )
@@ -45,7 +45,7 @@ month. With --month, a third request fetches that month.
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -68,8 +68,10 @@ month. With --month, a third request fetches that month.
 			}
 
 			a.warnFutureRefill(cmd, listing.Records(), plan.CurrencyFormat)
+			summary := listing.Summary()
 			records := limitRecords(&output, listing.Records())
 			listing = listing.First(len(records))
+			noteSummary(cmd, summary)
 			out := cmd.OutOrStdout()
 			if output.machine() {
 				return writeRecords(out, output, records)
@@ -77,7 +79,7 @@ month. With --month, a third request fetches that month.
 			if err := render.Table(out, categoryview.Columns, listing.Rows(plan.CurrencyFormat, a.palette(cmd))); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(out, listing.Summary())
+			_, err = fmt.Fprintln(out, summary)
 			return err
 		}),
 	}
@@ -85,4 +87,19 @@ month. With --month, a third request fetches that month.
 	bindMonthFlag(command, &monthText)
 	command.Flags().BoolVar(&includeHidden, "hidden", false, "Include hidden categories and groups")
 	return command
+}
+
+var categoriesListTool = mcpTool{
+	description: `List the plan's categories for one month, group by group, each with assigned, activity, and available amounts and its target with what it still needs this month (target.underfunded). Use it to find category names and IDs, what is overspent (available below zero), and which targets need money. Hidden categories are left out unless hidden is set; internal ones, such as Inflow: Ready to Assign, are included and marked internal.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[categoryview.Record](),
+	recordDoc:   "Category",
+	brief: []string{
+		"group_id", "target.cadence", "target.cadence_frequency", "target.day", "target.needs_whole_amount",
+		"target.created_month", "target.months_to_assign", "target.overall_funded", "target.overall_left",
+		"target.percent_complete", "target.snoozed_at",
+	},
+	args: map[string]mcpArg{
+		"month": {description: "Month whose amounts to return: current, YYYY-MM, or YYYY-MM-01"},
+	},
 }

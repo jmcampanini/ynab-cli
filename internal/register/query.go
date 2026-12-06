@@ -66,6 +66,23 @@ func (f Query) Listing() Listing {
 	return Listing{Kind: Plan, Filter: query}
 }
 
+// Range is the date range the query covers: the overlap of the month's
+// dates and since and until. An empty bound is open, which for since means
+// the API's one-year default window.
+func (f Query) Range() (since, until string) {
+	since, until = f.Since, f.Until
+	if f.Month != "" {
+		start, end := monthBounds(f.Month)
+		if since == "" || since < start {
+			since = start
+		}
+		if until == "" || until > end {
+			until = end
+		}
+	}
+	return since, until
+}
+
 // monthBounds returns the first and last dates of an API month.
 func monthBounds(apiMonth string) (string, string) {
 	start, err := time.Parse(dates.APIMonth, apiMonth)

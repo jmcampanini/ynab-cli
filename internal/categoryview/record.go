@@ -3,6 +3,7 @@ package categoryview
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jmcampanini/ynab-cli/internal/dates"
@@ -29,6 +30,7 @@ type Record struct {
 // Target is the target object of a category record, carrying the
 // API's raw codes. CSV keeps the object in one compact JSON cell.
 type Target struct {
+	Description      string       `json:"description"`
 	Type             string       `json:"type"`
 	Amount           ynab.Amount  `json:"amount"`
 	Date             string       `json:"date,omitempty"`
@@ -85,8 +87,36 @@ func NewRecord(category ynab.Category, group ynab.CategoryGroup, apiMonth string
 		if category.TargetCreationMonth != nil {
 			record.Target.CreatedMonth = dates.ShortMonth(*category.TargetCreationMonth)
 		}
+		record.Target.Description = record.Target.words()
 	}
 	return record
+}
+
+// words describes the target in one phrase: its type, amount, how often
+// it repeats, its due date or day, and for NEED targets whether it sets
+// aside the whole amount.
+func (t *Target) words() string {
+	phrase := t.TypeWords() + ": " + t.Amount.String()
+	if cadence := t.CadenceWords(); cadence != "" && cadence != "none" {
+		phrase += " " + cadence
+	}
+	var parts []string
+	if t.Date != "" {
+		parts = append(parts, "due by "+t.Date)
+	}
+	if day := t.DayWords(); day != "" {
+		if strings.HasPrefix(day, "last") {
+			day = "the " + day
+		}
+		parts = append(parts, "due on "+day)
+	}
+	if rollover := t.RolloverWords(); rollover != "" {
+		parts = append(parts, rollover)
+	}
+	if len(parts) > 0 {
+		phrase += ", " + strings.Join(parts, ", ")
+	}
+	return phrase
 }
 
 // Summary is the TARGET column: the type code and amount, or blank.
@@ -152,9 +182,17 @@ func everyWords(unit string, count int) string {
 
 // DayWords decodes the due day: a weekday for weekly targets, otherwise a
 // day of the month. The API sends null for the last day of the month on
-// every other repeating cadence, and for targets that do not repeat.
+// every other repeating cadence without a date, and for targets that do
+// not repeat. A target with a date is due on that date: the real API
+// stores a yearly target with a date as goal_day null and the date in
+// goal_target_month, so the date carries the day and there are no day
+// words.
 func (t *Target) DayWords() string {
 	weekly := t.Cadence != nil && *t.Cadence == 2
+	yearly := t.Cadence != nil && (*t.Cadence == 13 || *t.Cadence == 14)
+	if t.Date != "" && (t.Day == nil || yearly) {
+		return ""
+	}
 	if t.Day == nil {
 		if t.Cadence == nil || *t.Cadence == 0 || weekly {
 			return ""

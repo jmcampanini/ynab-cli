@@ -2,10 +2,10 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/dates"
 	"github.com/jmcampanini/ynab-cli/internal/render"
-	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
 	"github.com/spf13/cobra"
 )
@@ -39,7 +39,7 @@ categories), then the money movements endpoint.
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -63,6 +63,8 @@ categories), then the money movements endpoint.
 				records[i] = newMoneyMovementRecord(movement, categories)
 			}
 
+			summary := render.CountNoun(len(records), "money movement", "money movements")
+			noteSummary(cmd, summary)
 			records = limitRecords(&output, records)
 			out := cmd.OutOrStdout()
 			if output.machine() {
@@ -79,11 +81,21 @@ categories), then the money movements endpoint.
 			if err := render.Table(out, columns, rows); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(out, render.CountNoun(len(records), "money movement", "money movements"))
+			_, err = fmt.Fprintln(out, summary)
 			return err
 		}),
 	}
 	output.bindRead(command, true)
 	command.Flags().StringVar(&month, "month", "", "Month: current, YYYY-MM, YYYY-MM-01")
 	return command
+}
+
+var moneyMovementsListTool = mcpTool{
+	description: `List the money moved between categories, in the API's order: when, from and to (Ready to Assign when the API records no category), the amount, and the note. Every movement unless month names one.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[moneyMovementRecord](),
+	recordDoc:   "Money movement",
+	args: map[string]mcpArg{
+		"month": {description: "Only this month: current, YYYY-MM, or YYYY-MM-01"},
+	},
 }

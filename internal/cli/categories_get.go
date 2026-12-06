@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"reflect"
+
 	"github.com/jmcampanini/ynab-cli/internal/categoryview"
 	"github.com/jmcampanini/ynab-cli/internal/dates"
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -45,7 +47,7 @@ amount each period and false to refill up to it.
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -77,4 +79,15 @@ amount each period and false to refill up to it.
 	bindMonthFlag(command, &monthText)
 	command.ValidArgsFunction = a.completeCategories()
 	return command
+}
+
+var categoriesGetTool = mcpTool{
+	description: `Return one category with its assigned, activity, and available amounts for a month, and its target: target.description says it in words, and target.underfunded is what it still needs this month.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[categoryview.Record](),
+	recordDoc:   "Category",
+	operands:    []mcpOperand{{name: "category", description: `Category ID, exact name, or "Group: Name", matched ignoring case; hidden categories match too. A bare name in several groups fails and lists each "Group: Name"`}},
+	args: map[string]mcpArg{
+		"month": {description: "Month whose amounts to return: current, YYYY-MM, or YYYY-MM-01"},
+	},
 }

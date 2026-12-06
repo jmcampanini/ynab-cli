@@ -10,7 +10,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/jmcampanini/ynab-cli/internal/status"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
 	"github.com/spf13/cobra"
@@ -113,7 +112,7 @@ func newAPIVerb(a *app, command *cobra.Command, method string, writes bool, opti
 			return status.WritesDisabled(loaded.Path)
 		}
 		if strings.Contains(path, planPlaceholder) {
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -171,7 +170,7 @@ func requestBody(cmd *cobra.Command, body, bodyFile string) ([]byte, error) {
 	case cmd.Flags().Changed("body"):
 		payload = []byte(body)
 	case cmd.Flags().Changed("body-file") && bodyFile == "":
-		return nil, errors.New("--body-file requires a file path or -")
+		return nil, flagErrorf("--body-file requires a file path or -")
 	case bodyFile == "-":
 		read, err := io.ReadAll(cmd.InOrStdin())
 		if err != nil {

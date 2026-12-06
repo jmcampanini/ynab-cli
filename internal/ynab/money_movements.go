@@ -24,13 +24,13 @@ type MoneyMovement struct {
 // MoneyMovements returns every money movement in the plan in the API's
 // order.
 func (c *Client) MoneyMovements(ctx context.Context, planID string) ([]MoneyMovement, error) {
-	return c.listMoneyMovements(ctx, "/plans/"+planID+"/money_movements")
+	return c.listMoneyMovements(ctx, planPath(planID, "money_movements"))
 }
 
 // MonthMoneyMovements returns one plan month's money movements. month must
 // be the API's YYYY-MM-01 form.
 func (c *Client) MonthMoneyMovements(ctx context.Context, planID, month string) ([]MoneyMovement, error) {
-	return c.listMoneyMovements(ctx, "/plans/"+planID+"/months/"+month+"/money_movements")
+	return c.listMoneyMovements(ctx, planPath(planID, "months", month, "money_movements"))
 }
 
 func (c *Client) listMoneyMovements(ctx context.Context, path string) ([]MoneyMovement, error) {

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"reflect"
+
 	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/spf13/cobra"
 )
@@ -22,11 +24,14 @@ names transfer targets), then the transaction.
   ynab transactions get 7a3e... --jsonl | jq .subtransactions`,
 		Args: cobra.ExactArgs(1),
 		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if err := requireIDs(args); err != nil {
+				return err
+			}
 			loaded, client, err := a.connect(cmd)
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -49,4 +54,12 @@ names transfer targets), then the transaction.
 	}
 	output.bindRead(command, false)
 	return command
+}
+
+var transactionsGetTool = mcpTool{
+	description: `Show one transaction by ID with every field, a split with its lines. Use it to check a transaction after a write, or to read one a write's omittedIds names.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[transactionRecord](),
+	recordDoc:   "Transaction",
+	operands:    []mcpOperand{{name: "id", description: "The transaction's ID"}},
 }

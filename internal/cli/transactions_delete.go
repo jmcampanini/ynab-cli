@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"reflect"
 
 	"github.com/spf13/cobra"
 )
@@ -41,6 +42,9 @@ check or repair totals.
   ynab transactions delete 7a3e... --allow-writes --jsonl >> deleted.jsonl`,
 		Args: cobra.ExactArgs(1),
 		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if err := requireIDs(args); err != nil {
+				return err
+			}
 			s, err := a.openTransactionWrite(cmd, dryRun)
 			if err != nil {
 				return err
@@ -51,7 +55,7 @@ check or repair totals.
 				return err
 			}
 			if s.dryRun {
-				return s.printTransaction(cmd.OutOrStdout(), output, tx, s.summary("deleted", "delete", 1))
+				return s.printTransaction(cmd, output, tx, s.summary("deleted", "delete", 1))
 			}
 			deleted, err := s.client.DeleteTransaction(cmd.Context(), s.plan.ID, args[0])
 			if err != nil {
@@ -62,11 +66,19 @@ check or repair totals.
 			if repairErr != nil {
 				repairErr = fmt.Errorf("transaction %s was deleted, but category recalculation stopped; later categories were not processed: %w", tx.ID, repairErr)
 			}
-			printErr := s.printTransaction(cmd.OutOrStdout(), output, deleted, s.summary("deleted", "delete", 1))
+			printErr := s.printTransaction(cmd, output, deleted, s.summary("deleted", "delete", 1))
 			return errors.Join(repairErr, printErr)
 		}),
 	}
 	output.bind(command, false)
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "Print the transaction without deleting it")
 	return command
+}
+
+var transactionsDeleteTool = mcpTool{
+	description: `Delete one transaction and return it as it was, so transactions_create can recreate it. Deleting one side of a transfer deletes both. After deleting a split, the tool creates and deletes a zero-amount entry per category so YNAB recounts its totals; notices report each pair.`,
+	effect:      mcpRemoves,
+	record:      reflect.TypeFor[writeRecord](),
+	recordDoc:   "Transaction",
+	operands:    []mcpOperand{{name: "id", description: "The transaction's ID"}},
 }

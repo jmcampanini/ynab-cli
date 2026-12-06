@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -286,6 +287,12 @@ func TestEveryApplicationCommandHasShortAndWrappedHelp(t *testing.T) {
 		}
 		if isHelpTopic(command) {
 			topics++
+			// A topic is text to read; a usage line such as "ynab
+			// exit-codes [flags]" would offer it as a command to run.
+			lines := strings.Split(help, "\n")
+			if slices.Contains(lines, "Usage:") || slices.Contains(lines, "Flags:") || slices.Contains(lines, "Global Flags:") {
+				t.Errorf("%s help shows usage or flags:\n%s", command.CommandPath(), help)
+			}
 			for _, args := range [][]string{path, append([]string{"help"}, path...)} {
 				out, err := h.execute(t, args...)
 				if err != nil || out != help {

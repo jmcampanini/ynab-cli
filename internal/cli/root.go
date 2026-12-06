@@ -33,6 +33,10 @@ type dependencies struct {
 	lookupEnv func(string) string
 	// now is the clock that resolves "current", "today", and "yesterday".
 	now func() time.Time
+	// plan, when set, is a plan already resolved, which commands use
+	// without asking the plans endpoint when the configuration names its
+	// ID. The MCP server sets it to the plan it resolved at start.
+	plan *ynab.Plan
 }
 
 func defaultDependencies() dependencies {
@@ -89,6 +93,7 @@ Common tasks:
   Fund every target:      ynab months fund --all-underfunded --allow-writes
   List what needs money:  ynab reports funding --underfunded
   Call the API directly:  ynab api get /user
+  Serve tools to agents:  ynab mcp
   Check configuration:    ynab config --provenance
 
 Command groups:
@@ -133,7 +138,7 @@ Command groups:
 		// Registration depends only on this package's static configuration type.
 		panic(err)
 	}
-	root.AddCommand(newConfig(), newPlans(a), newAccounts(a), newCategories(a), newCategoryGroups(a), newMonths(a), newTransactions(a), newPayees(a), newScheduled(a), newMoneyMovements(a), newReports(a), newAPI(a), exitCodesTopic(), outputFormatsTopic())
+	root.AddCommand(newConfig(), newPlans(a), newAccounts(a), newCategories(a), newCategoryGroups(a), newMonths(a), newTransactions(a), newPayees(a), newScheduled(a), newMoneyMovements(a), newReports(a), newAPI(a), newMCP(a), exitCodesTopic(), outputFormatsTopic())
 	help := newHelp()
 	root.SetHelpCommand(help)
 	root.AddCommand(help, newCompletion())
@@ -151,7 +156,10 @@ Command groups:
 func Execute() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err := newRoot(defaultDependencies()).ExecuteContext(ctx)
+	deps, err := fakeAPIDependencies(defaultDependencies())
+	if err == nil {
+		err = newRoot(deps).ExecuteContext(ctx)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ynab: %s\n", strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(err.Error()))
 	}

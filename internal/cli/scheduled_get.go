@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/jmcampanini/ynab-cli/internal/selection"
@@ -23,11 +24,14 @@ one object.
   ynab scheduled get 7a3e... --jsonl`,
 		Args: cobra.ExactArgs(1),
 		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if err := requireIDs(args); err != nil {
+				return err
+			}
 			loaded, client, err := a.connect(cmd)
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -74,4 +78,12 @@ one object.
 	}
 	output.bindRead(command, false)
 	return command
+}
+
+var scheduledGetTool = mcpTool{
+	description: `Return one scheduled transaction with every field, including a split's lines.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[scheduledRecord](),
+	recordDoc:   "Scheduled transaction",
+	operands:    []mcpOperand{{name: "id", description: "The scheduled transaction's ID"}},
 }

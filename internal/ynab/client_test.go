@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func serve(t *testing.T, status int, body string, seen *http.Request) *Client {
@@ -162,5 +163,103 @@ func TestWriteAnswersWithoutTheRecordFail(t *testing.T) {
 	}
 	if _, err := client.CreateTransaction(t.Context(), "p1", SaveTransaction{}); err == nil || !strings.Contains(err.Error(), "returned no record") {
 		t.Errorf("CreateTransaction() without a record = %v", err)
+	}
+}
+
+// TestAWriteWithoutAnAnswerHasAnUnknownOutcome checks that a write that
+// timed out, or whose answer could not be read, is an OutcomeUnknownError
+// that says so, while a read that timed out and a write that never
+// connected are ordinary failures.
+func TestAWriteWithoutAnAnswerHasAnUnknownOutcome(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+	}))
+	t.Cleanup(slow.Close)
+	client := &Client{BaseURL: slow.URL, Token: "t", HTTPClient: &http.Client{Timeout: 50 * time.Millisecond}}
+	var unknown *OutcomeUnknownError
+
+	_, err := client.CreatePayee(t.Context(), "p1", "Bike Shop")
+	if !errors.As(err, &unknown) || !strings.Contains(err.Error(), "timed out after 50ms") || !strings.Contains(err.Error(), "the outcome of POST /plans/p1/payees is unknown") {
+		t.Errorf("timed-out write = %v, want an unknown outcome", err)
+	}
+	if _, err := client.Payees(t.Context(), "p1"); err == nil || errors.As(err, &unknown) {
+		t.Errorf("timed-out read = %v, want an ordinary failure", err)
+	}
+
+	garbled := serve(t, http.StatusCreated, "not json", nil)
+	if _, err := garbled.CreatePayee(t.Context(), "p1", "Bike Shop"); !errors.As(err, &unknown) {
+		t.Errorf("unreadable answer to a write = %v, want an unknown outcome", err)
+	}
+
+	closed := httptest.NewServer(http.NotFoundHandler())
+	base := closed.URL
+	closed.Close()
+	refused := &Client{BaseURL: base, Token: "t"}
+	if _, err := refused.CreatePayee(t.Context(), "p1", "Bike Shop"); err == nil || errors.As(err, &unknown) {
+		t.Errorf("write that never connected = %v, want an ordinary failure", err)
+	}
+}
+
+// TestIDsStayOnePathSegment checks that text which is not an ID is
+// refused before any request, and that the IDs the API gives, such as a
+// scheduled instance's UUID with a date suffix, are sent as one segment.
+func TestIDsStayOnePathSegment(t *testing.T) {
+	var seen http.Request
+	client := serve(t, http.StatusOK, `{"data":{"transaction":{"id":"x"}}}`, &seen)
+	for id, want := range map[string]string{
+		"00000006-0000-4000-8000-000000000012":            "/plans/p1/transactions/00000006-0000-4000-8000-000000000012",
+		"00000008-0000-4000-8000-000000000001_2026-12-01": "/plans/p1/transactions/00000008-0000-4000-8000-000000000001_2026-12-01",
+	} {
+		if _, err := client.Transaction(t.Context(), "p1", id); err != nil {
+			t.Fatal(err)
+		}
+		if got := seen.URL.EscapedPath(); got != want || seen.URL.RawQuery != "" {
+			t.Errorf("Transaction(%q) requested %s?%s, want %s", id, got, seen.URL.RawQuery, want)
+		}
+	}
+	for id, want := range map[string]string{
+		"":         "an ID is empty; give each ID in full",
+		"x?y=1":    `"x?y=1" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		"../x":     `"../x" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		"..":       `".." is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		".":        `"." is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		`a\b`:      `"a\\b" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		"a#b":      `"a#b" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		"a%2Fb":    `"a%2Fb" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		"a b":      `"a b" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		"a\tb":     `"a\tb" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+		"a\u0000b": `"a\x00b" is not an ID; an ID is never . or .. and has no /, \, ?, #, %, spaces, or control characters`,
+	} {
+		if err := CheckID(id); err == nil || err.Error() != want {
+			t.Errorf("CheckID(%q) = %v, want %s", id, err, want)
+		}
+		seen = http.Request{}
+		if _, err := client.Transaction(t.Context(), "p1", id); err == nil || seen.URL != nil {
+			t.Errorf("Transaction(%q) = %v and requested %v, want a refusal before any request", id, err, seen.URL)
+		}
+	}
+}
+
+// TestNotFoundNamesWhatWasAsked checks that a 404 names the record the
+// request asked for, since the API's detail may be only "Resource not
+// found".
+func TestNotFoundNamesWhatWasAsked(t *testing.T) {
+	client := serve(t, http.StatusNotFound, `{"error":{"id":"404.2","name":"resource_not_found","detail":"Resource not found"}}`, nil)
+	_, err := client.Transaction(t.Context(), "p1", "t9")
+	if want := `not found: transaction t9 (the API said "Resource not found")`; err == nil || err.Error() != want {
+		t.Errorf("Transaction = %v, want %s", err, want)
+	}
+	for path, want := range map[string]string{
+		"/plans/p1":                                     "plan p1",
+		"/plans/p1/accounts":                            "plan p1",
+		"/plans/p1/scheduled_transactions/s1":           "scheduled transaction s1",
+		"/plans/p1/months/2026-12-01/categories/c1":     "category c1 in month 2026-12-01",
+		"/plans/p1/accounts/a1/transactions":            "account a1",
+		"/plans/p1/category_groups/g1":                  "category group g1",
+		"/plans/p1/payees/00000005-0000-4000-8000-0001": "payee 00000005-0000-4000-8000-0001",
+	} {
+		if got := resourceOf(path); got != want {
+			t.Errorf("resourceOf(%s) = %q, want %q", path, got, want)
+		}
 	}
 }

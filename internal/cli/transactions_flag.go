@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"reflect"
+
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
 	"github.com/spf13/cobra"
 )
@@ -26,6 +28,9 @@ update per 100 transactions.
   ynab transactions flag --flag none 7a3e... 9c1d... --allow-writes`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if err := requireIDs(args); err != nil {
+				return err
+			}
 			s, err := a.openTransactionWrite(cmd, dryRun)
 			if err != nil {
 				return err
@@ -44,4 +49,12 @@ update per 100 transactions.
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "Preview the records without changing them")
 	_ = command.MarkFlagRequired("flag")
 	return command
+}
+
+var transactionsFlagTool = mcpTool{
+	description: `Set one flag color on transactions, or none to remove the flag, and return them as stored.`,
+	effect:      mcpSets,
+	record:      reflect.TypeFor[writeRecord](),
+	recordDoc:   "Transaction",
+	operands:    []mcpOperand{{name: "ids", many: true, description: "IDs of the transactions to flag"}},
 }

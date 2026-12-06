@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/jmcampanini/ynab-cli/internal/dates"
@@ -150,6 +151,17 @@ func newSpendingReport(by string, transactions []ynab.Transaction, onPlan map[st
 	return report
 }
 
+// spendingDetails are the totals behind the report's summary line, over
+// the whole range whatever the limit.
+type spendingDetails struct {
+	Transactions int         `json:"transactions" jsonschema:"transactions counted in the range"`
+	Outflows     ynab.Amount `json:"outflows" jsonschema:"total outflows, zero or negative"`
+	Inflows      ynab.Amount `json:"inflows" jsonschema:"total inflows, zero or positive"`
+	Net          ynab.Amount `json:"net" jsonschema:"outflows plus inflows"`
+	Since        string      `json:"since,omitempty" jsonschema:"first date of the range, YYYY-MM-DD; omitted when the API's one-year default window applies"`
+	Until        string      `json:"until,omitempty" jsonschema:"last date of the range, YYYY-MM-DD; omitted when the range has no end"`
+}
+
 // columns are the table's columns for the chosen grouping.
 func (r spendingReport) columns() []render.Column {
 	amounts := []render.Column{{Name: "OUTFLOWS", Right: true}, {Name: "INFLOWS", Right: true}, {Name: "NET", Right: true}, {Name: "TRANSACTIONS", Right: true}}
@@ -240,7 +252,7 @@ categories endpoint, which supplies the group names.
 				return err
 			}
 			if filters.Since != "" && filters.Until != "" && filters.Since > filters.Until {
-				return fmt.Errorf("--since %s is after --until %s", filters.Since, filters.Until)
+				return flagErrorf("--since %s is after --until %s", filters.Since, filters.Until)
 			}
 			if filters.Since == "" && filters.Until == "" {
 				if filters.Month, err = dates.Month(month, a.deps.now()); err != nil {
@@ -252,7 +264,7 @@ categories endpoint, which supplies the group names.
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -290,6 +302,12 @@ categories endpoint, which supplies the group names.
 			}
 			report := newSpendingReport(by, transactions, onPlan, groupNames)
 			summary := report.summary(rangeWords(filters.Month, filters.Since, filters.Until), plan.CurrencyFormat)
+			noteSummary(cmd, summary)
+			since, until := filters.Range()
+			noteDetails(cmd, spendingDetails{
+				Transactions: report.transactions, Since: since, Until: until,
+				Outflows: report.outflows, Inflows: report.inflows, Net: report.outflows + report.inflows,
+			})
 			report.records = limitRecords(&output, report.records)
 			out := cmd.OutOrStdout()
 			if output.machine() {
@@ -313,4 +331,16 @@ categories endpoint, which supplies the group names.
 	command.MarkFlagsMutuallyExclusive("month", "until")
 	completeFlags(command, a.completeAccounts(), "account")
 	return command
+}
+
+var reportsSpendingTool = mcpTool{
+	description: `Total outflows and inflows over a date range, one row per category, or per payee with by payee, largest outflow first. Each row counts its transactions, and details totals the whole range with its dates, even past limit. The range defaults to the current month; since alone has no end, and until alone starts a year back. Split lines count toward their own category and payee. Transfers between plan accounts and tracking accounts are left out, so the totals are real spending and income. For the transactions themselves, use transactions_list.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[spendingRecord](),
+	recordDoc:   "Spending report",
+	details:     reflect.TypeFor[spendingDetails](),
+	args: map[string]mcpArg{
+		"month":   {description: "Report this month: current, YYYY-MM, or YYYY-MM-01"},
+		"account": {description: "Only this account: an account ID or exact name"},
+	},
 }

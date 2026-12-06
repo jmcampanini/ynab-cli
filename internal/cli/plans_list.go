@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -42,6 +43,8 @@ value for plan. One request to the plans endpoint.
 				records[i] = newPlanRecord(plan, configured[plan.ID])
 			}
 
+			summary := render.CountNoun(len(records), "plan", "plans")
+			noteSummary(cmd, summary)
 			records = limitRecords(&output, records)
 			out := cmd.OutOrStdout()
 			if output.machine() {
@@ -59,10 +62,17 @@ value for plan. One request to the plans endpoint.
 			if err := render.Table(out, columns, rows); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(out, render.CountNoun(len(records), "plan", "plans"))
+			_, err = fmt.Fprintln(out, summary)
 			return err
 		}),
 	}
 	output.bindRead(command, true)
 	return command
+}
+
+var plansListTool = mcpTool{
+	description: `List every plan the token can read; configured marks the one these tools work on. Every other tool reads and writes only that plan, which the server fixed at start.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[planRecord](),
+	recordDoc:   "Plan",
 }

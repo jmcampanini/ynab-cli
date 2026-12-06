@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"reflect"
 	"time"
 
-	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/jmcampanini/ynab-cli/internal/selection"
+
+	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/spf13/cobra"
 )
 
@@ -25,6 +27,8 @@ One request to the plans endpoint. --jsonl prints one object.
 			if err != nil {
 				return err
 			}
+			// The plan is printed, so it is always read fresh, never from
+			// the copy a server resolved at start.
 			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
@@ -55,4 +59,11 @@ One request to the plans endpoint. --jsonl prints one object.
 	}
 	output.bindRead(command, false)
 	return command
+}
+
+var plansGetTool = mcpTool{
+	description: `Return the server's plan: name, ID, first and last month, last modification, currency, and date format.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[planRecord](),
+	recordDoc:   "Plan",
 }

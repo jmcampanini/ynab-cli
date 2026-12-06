@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/jmcampanini/ynab-cli/internal/input"
@@ -76,6 +77,8 @@ delete an account, so a mistaken create must be fixed in the YNAB app.
 			}
 
 			record := accountWriteRecord{accountRecord: newAccountRecord(account), DryRun: s.dryRun}
+			summary := render.WriteSummary(s.dryRun, "created", "create", rest)
+			noteSummary(cmd, summary)
 			out := cmd.OutOrStdout()
 			if output.jsonl {
 				return render.JSONL(out, []accountWriteRecord{record})
@@ -83,7 +86,7 @@ delete an account, so a mistaken create must be fixed in the YNAB app.
 			if err := render.Fields(out, accountFields(record.accountRecord, s.plan.CurrencyFormat)); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(out, "\n%s\n", render.WriteSummary(s.dryRun, "created", "create", rest))
+			_, err = fmt.Fprintf(out, "\n%s\n", summary)
 			return err
 		}),
 	}
@@ -94,4 +97,15 @@ delete an account, so a mistaken create must be fixed in the YNAB app.
 	_ = command.MarkFlagRequired("type")
 	_ = command.MarkFlagRequired("balance")
 	return command
+}
+
+var accountsCreateTool = mcpTool{
+	description: `Create an account with an opening balance and return it as stored. type is one of the six kinds the API creates; loans and mortgages cannot be created. A name another account has, ignoring case, is refused.`,
+	effect:      mcpCreates,
+	record:      reflect.TypeFor[accountWriteRecord](),
+	recordDoc:   "Account",
+	operands:    []mcpOperand{{name: "name", description: "The new account's name"}},
+	args: map[string]mcpArg{
+		"balance": {value: amountValue{}, description: "Opening balance in currency units, negative for money owed"},
+	},
 }

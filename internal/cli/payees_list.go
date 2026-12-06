@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/jmcampanini/ynab-cli/internal/selection"
@@ -32,7 +33,7 @@ consulted.
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -62,7 +63,12 @@ consulted.
 				records = append(records, newPayeeRecord(payee, names))
 			}
 
+			summary := render.CountNoun(len(records), "payee", "payees")
+			if unused {
+				summary = render.CountNoun(len(records), "unused payee", "unused payees")
+			}
 			records = limitRecords(&output, records)
+			noteSummary(cmd, summary)
 			out := cmd.OutOrStdout()
 			if output.machine() {
 				return writeRecords(out, output, records)
@@ -73,10 +79,6 @@ consulted.
 			}
 			if err := render.Table(out, []render.Column{{Name: "NAME"}, {Name: "TRANSFER ACCOUNT"}}, rows); err != nil {
 				return err
-			}
-			summary := render.CountNoun(len(records), "payee", "payees")
-			if unused {
-				summary = render.CountNoun(len(records), "unused payee", "unused payees")
 			}
 			_, err = fmt.Fprintln(out, summary)
 			return err
@@ -102,4 +104,12 @@ func usedPayees(transactions []ynab.Transaction) map[string]bool {
 		}
 	}
 	return used
+}
+
+var payeesListTool = mcpTool{
+	description: `List the plan's payees in the API's order; a transfer payee names its account. unused keeps payees no transaction or split line references.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[payeeRecord](),
+	recordDoc:   "Payee",
+	brief:       []string{"transfer_account_id"},
 }

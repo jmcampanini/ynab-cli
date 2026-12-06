@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 	"sort"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -113,7 +114,7 @@ compact JSON in the subtransactions cell.
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -132,6 +133,7 @@ compact JSON in the subtransactions cell.
 
 			records := reviewList(unapproved, ynab.TransactionsNeedingCategory(uncategorized, accounts), selection.NewAccountNames(accounts))
 			summary := reviewSummary(records)
+			noteSummary(cmd, summary)
 			records = limitRecords(&output, records)
 			out := cmd.OutOrStdout()
 			if output.machine() {
@@ -146,4 +148,12 @@ compact JSON in the subtransactions cell.
 	}
 	output.bindRead(command, true)
 	return command
+}
+
+var transactionsReviewTool = mcpTool{
+	description: `List the transactions that need approval or a category, oldest first, each with needs: approve, categorize, or both. The API's one-year window applies. Tracking-account transactions and transfers between plan accounts never need a category.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[reviewRecord](),
+	recordDoc:   "Transaction",
+	brief:       transactionBrief,
 }

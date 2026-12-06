@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/jmcampanini/ynab-cli/internal/selection"
@@ -54,7 +55,7 @@ lines as compact JSON in the subtransactions cell.
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -73,6 +74,8 @@ lines as compact JSON in the subtransactions cell.
 				records[i] = newScheduledRecord(entry, names)
 			}
 
+			summary := render.CountNoun(len(records), "scheduled transaction", "scheduled transactions")
+			noteSummary(cmd, summary)
 			records = limitRecords(&output, records)
 			out := cmd.OutOrStdout()
 			if output.machine() {
@@ -81,10 +84,18 @@ lines as compact JSON in the subtransactions cell.
 			if err := render.Table(out, scheduledColumns, scheduledRows(records, plan.CurrencyFormat)); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(out, render.CountNoun(len(records), "scheduled transaction", "scheduled transactions"))
+			_, err = fmt.Fprintln(out, summary)
 			return err
 		}),
 	}
 	output.bindRead(command, true)
 	return command
+}
+
+var scheduledListTool = mcpTool{
+	description: `List the plan's scheduled transactions in the API's order, with next date, frequency, account, payee, category, memo, and amount; a split carries its lines.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[scheduledRecord](),
+	recordDoc:   "Scheduled transaction",
+	brief:       []string{"account_id", "payee_id", "category_id", "transfer_account_id", "subtransactions.payee_id", "subtransactions.category_id", "subtransactions.transfer_account_id"},
 }

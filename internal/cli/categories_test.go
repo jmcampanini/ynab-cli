@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -84,8 +85,8 @@ func TestCategoriesListMachineFormats(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantJSONL := `{"id":"c1","name":"Internet","group":"Bills","group_id":"g1","month":"2026-09","hidden":false,"internal":false,"note":"Fiber","assigned":80.00,"activity":-79.99,"available":0.01,"target":{"type":"NEED","amount":80.00,"cadence":1,"cadence_frequency":1,"needs_whole_amount":true,"created_month":"2025-08","percent_complete":100,"months_to_assign":1,"underfunded":0.00,"overall_funded":80.00,"overall_left":0.00}}
-{"id":"c2","name":"Rent","group":"Bills","group_id":"g1","month":"2026-09","hidden":false,"internal":false,"assigned":1500.00,"activity":-1500.00,"available":0.00,"target":{"type":"MF","amount":1500.00,"cadence":1,"cadence_frequency":1,"created_month":"2024-01","percent_complete":100,"months_to_assign":1,"underfunded":0.00,"overall_funded":1500.00,"overall_left":0.00}}
+	wantJSONL := `{"id":"c1","name":"Internet","group":"Bills","group_id":"g1","month":"2026-09","hidden":false,"internal":false,"note":"Fiber","assigned":80.00,"activity":-79.99,"available":0.01,"target":{"description":"plan your spending (NEED): 80.00 monthly, due on the last day of the month, set aside the full amount each period","type":"NEED","amount":80.00,"cadence":1,"cadence_frequency":1,"needs_whole_amount":true,"created_month":"2025-08","percent_complete":100,"months_to_assign":1,"underfunded":0.00,"overall_funded":80.00,"overall_left":0.00}}
+{"id":"c2","name":"Rent","group":"Bills","group_id":"g1","month":"2026-09","hidden":false,"internal":false,"assigned":1500.00,"activity":-1500.00,"available":0.00,"target":{"description":"monthly funding (MF): 1500.00 monthly, due on the last day of the month","type":"MF","amount":1500.00,"cadence":1,"cadence_frequency":1,"created_month":"2024-01","percent_complete":100,"months_to_assign":1,"underfunded":0.00,"overall_funded":1500.00,"overall_left":0.00}}
 {"id":"c3","name":"Dining Out","group":"Fun","group_id":"g2","month":"2026-09","hidden":false,"internal":false,"assigned":200.00,"activity":-225.00,"available":-25.00}
 {"id":"c6","name":"Visa","group":"Credit Card Payments","group_id":"g4","month":"2026-09","hidden":false,"internal":false,"assigned":97.81,"activity":97.81,"available":97.81}
 {"id":"c7","name":"Inflow: Ready to Assign","group":"Internal Master Category","group_id":"g5","month":"2026-09","hidden":false,"internal":true,"assigned":0.00,"activity":0.00,"available":0.00}
@@ -94,8 +95,8 @@ func TestCategoriesListMachineFormats(t *testing.T) {
 		t.Errorf("jsonl =\n%s\nwant\n%s", jsonl, wantJSONL)
 	}
 	wantCSV := `id,name,group,group_id,month,hidden,internal,note,assigned,activity,available,target
-c1,Internet,Bills,g1,2026-09,false,false,Fiber,80.00,-79.99,0.01,"{""type"":""NEED"",""amount"":80.00,""cadence"":1,""cadence_frequency"":1,""needs_whole_amount"":true,""created_month"":""2025-08"",""percent_complete"":100,""months_to_assign"":1,""underfunded"":0.00,""overall_funded"":80.00,""overall_left"":0.00}"
-c2,Rent,Bills,g1,2026-09,false,false,,1500.00,-1500.00,0.00,"{""type"":""MF"",""amount"":1500.00,""cadence"":1,""cadence_frequency"":1,""created_month"":""2024-01"",""percent_complete"":100,""months_to_assign"":1,""underfunded"":0.00,""overall_funded"":1500.00,""overall_left"":0.00}"
+c1,Internet,Bills,g1,2026-09,false,false,Fiber,80.00,-79.99,0.01,"{""description"":""plan your spending (NEED): 80.00 monthly, due on the last day of the month, set aside the full amount each period"",""type"":""NEED"",""amount"":80.00,""cadence"":1,""cadence_frequency"":1,""needs_whole_amount"":true,""created_month"":""2025-08"",""percent_complete"":100,""months_to_assign"":1,""underfunded"":0.00,""overall_funded"":80.00,""overall_left"":0.00}"
+c2,Rent,Bills,g1,2026-09,false,false,,1500.00,-1500.00,0.00,"{""description"":""monthly funding (MF): 1500.00 monthly, due on the last day of the month"",""type"":""MF"",""amount"":1500.00,""cadence"":1,""cadence_frequency"":1,""created_month"":""2024-01"",""percent_complete"":100,""months_to_assign"":1,""underfunded"":0.00,""overall_funded"":1500.00,""overall_left"":0.00}"
 c3,Dining Out,Fun,g2,2026-09,false,false,,200.00,-225.00,-25.00,
 c6,Visa,Credit Card Payments,g4,2026-09,false,false,,97.81,97.81,97.81,
 c7,Inflow: Ready to Assign,Internal Master Category,g5,2026-09,false,true,,0.00,0.00,0.00,
@@ -103,7 +104,7 @@ c7,Inflow: Ready to Assign,Internal Master Category,g5,2026-09,false,true,,0.00,
 	if csv != wantCSV {
 		t.Errorf("csv =\n%s\nwant\n%s", csv, wantCSV)
 	}
-	wantAugustRow := `{"id":"c5","name":"Internet","group":"Wishes","group_id":"g3","month":"2026-08","hidden":true,"internal":false,"assigned":0.00,"activity":0.00,"available":100.00,"target":{"type":"TBD","amount":500.00,"date":"2027-01-01","created_month":"2026-05","percent_complete":20,"months_to_assign":5,"underfunded":100.00,"overall_funded":100.00,"overall_left":400.00}}`
+	wantAugustRow := `{"id":"c5","name":"Internet","group":"Wishes","group_id":"g3","month":"2026-08","hidden":true,"internal":false,"assigned":0.00,"activity":0.00,"available":100.00,"target":{"description":"target balance by date (TBD): 500.00, due by 2027-01-01","type":"TBD","amount":500.00,"date":"2027-01-01","created_month":"2026-05","percent_complete":20,"months_to_assign":5,"underfunded":100.00,"overall_funded":100.00,"overall_left":400.00}}`
 	if !strings.Contains(august, wantAugustRow+"\n") || strings.Count(august, "\n") != 7 {
 		t.Errorf("august jsonl =\n%s\nwant 7 rows including\n%s", august, wantAugustRow)
 	}
@@ -217,5 +218,29 @@ func TestCategoriesGetAmbiguousAndMissingNames(t *testing.T) {
 	}
 	if missing == nil || !strings.HasPrefix(missing.Error(), `category "Internets" not found; closest names: "Bills: Internet", "Wishes: Internet", `) {
 		t.Errorf("miss error = %v", missing)
+	}
+}
+
+// TestOutputFormatsShowsATargetDescriptionAsPrinted checks that the
+// output-formats topic's example of a target description is the text the
+// command prints for such a target.
+func TestOutputFormatsShowsATargetDescriptionAsPrinted(t *testing.T) {
+	h := newHarness(t)
+	out, err := h.execute(t, "categories", "get", "c1", "--jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var record struct {
+		Target struct {
+			Description string `json:"description"`
+		} `json:"target"`
+	}
+	if err := json.Unmarshal([]byte(out), &record); err != nil {
+		t.Fatal(err)
+	}
+	example := strings.Replace(record.Target.Description, "80.00", "800.00", 1)
+	topic := strings.Join(strings.Fields(outputFormatsTopic().Long), " ")
+	if !strings.Contains(topic, `"`+example+`"`) {
+		t.Errorf("the topic does not show %q", example)
 	}
 }

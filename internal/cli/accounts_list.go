@@ -2,9 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
-	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
 	"github.com/spf13/cobra"
 )
@@ -32,7 +32,7 @@ color is on. Two requests: the plans endpoint, then the accounts endpoint.
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -51,17 +51,18 @@ color is on. Two requests: the plans endpoint, then the accounts endpoint.
 				records = append(records, newAccountRecord(account))
 			}
 
+			summary := render.CountNoun(len(records), "account", "accounts")
 			records = limitRecords(&output, records)
+			if hidden > 0 {
+				summary += fmt.Sprintf(", %d closed hidden", hidden)
+			}
+			noteSummary(cmd, summary)
 			out := cmd.OutOrStdout()
 			if output.machine() {
 				return writeRecords(out, output, records)
 			}
 			if err := render.Table(out, accountColumns, accountRows(records, plan.CurrencyFormat, a.palette(cmd))); err != nil {
 				return err
-			}
-			summary := render.CountNoun(len(records), "account", "accounts")
-			if hidden > 0 {
-				summary += fmt.Sprintf(", %d closed hidden", hidden)
 			}
 			_, err = fmt.Fprintln(out, summary)
 			return err
@@ -100,4 +101,12 @@ func accountRows(records []accountRecord, currency *ynab.CurrencyFormat, colors 
 		rows[i] = row
 	}
 	return rows
+}
+
+var accountsListTool = mcpTool{
+	description: `List the plan's accounts with their type, balance, cleared and uncleared balances, whether each is a plan account or a tracking account, and whether its bank import is linked or in error. Use the names or IDs as account and transfer_to in other tools. Closed accounts are left out unless closed is set.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[accountRecord](),
+	recordDoc:   "Account",
+	brief:       []string{"transfer_payee_id"},
 }

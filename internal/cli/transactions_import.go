@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/spf13/cobra"
@@ -39,10 +40,12 @@ prints nothing with --jsonl.
 
 			out := cmd.OutOrStdout()
 			if s.dryRun {
+				summary := "dry run, nothing changed: would import from the linked accounts"
+				noteSummary(cmd, summary)
 				if output.jsonl {
 					return nil
 				}
-				_, err := fmt.Fprintln(out, "dry run, nothing changed: would import from the linked accounts")
+				_, err := fmt.Fprintln(out, summary)
 				return err
 			}
 			ids, err := s.client.ImportTransactions(cmd.Context(), s.plan.ID)
@@ -52,14 +55,23 @@ prints nothing with --jsonl.
 			if ids == nil {
 				ids = []string{}
 			}
+			summary := "imported " + render.TransactionCount(len(ids))
+			noteSummary(cmd, summary)
 			if output.jsonl {
 				return render.JSONL(out, []importRecord{{Count: len(ids), TransactionIDs: ids}})
 			}
-			_, err = fmt.Fprintf(out, "imported %s\n", render.TransactionCount(len(ids)))
+			_, err = fmt.Fprintln(out, summary)
 			return err
 		}),
 	}
 	output.bind(command, false)
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "Print the summary line without importing")
 	return command
+}
+
+var transactionsImportTool = mcpTool{
+	description: `Ask YNAB to import from every account linked to a bank, as the app's import button does, and return one record with the count and IDs of the transactions that arrived. Accounts without a link or in import error are skipped; accounts_list shows the link state. The API has no preview, so a dry run returns only a summary and no records.`,
+	effect:      mcpCreates,
+	record:      reflect.TypeFor[importRecord](),
+	recordDoc:   "Import",
 }

@@ -114,6 +114,7 @@ func TestTransactionsListFilters(t *testing.T) {
 		{[]string{"--flag", "red"}, "t3", "1 transaction, total -$12.34", "/plans/p1/transactions"},
 		{[]string{"--memo", "ROUTER", "--min", "-150", "--max", "-50"}, "t1", "1 transaction, total -$100.00", "/plans/p1/transactions"},
 		{[]string{"--min", "0"}, "t7 t2b", "2 transactions, total $3,097.81", "/plans/p1/transactions"},
+		{[]string{"--import-id", "YNAB:-20000:2026-09-11:1"}, "t5", "1 transaction, total -$20.00", "/plans/p1/transactions"},
 		{[]string{"--until", "yesterday", "--since", "2026-09-10"}, "t3 t5 t4 t8", "4 transactions, total -$62.34", "/plans/p1/transactions?since_date=2026-09-10&until_date=2026-09-14"},
 	}
 	for _, tc := range cases {

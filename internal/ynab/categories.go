@@ -58,7 +58,7 @@ func (c *Client) Categories(ctx context.Context, planID string) ([]CategoryGroup
 	var data struct {
 		Groups []CategoryGroup `json:"category_groups"`
 	}
-	if err := c.get(ctx, "/plans/"+planID+"/categories", &data); err != nil {
+	if err := c.get(ctx, planPath(planID, "categories"), &data); err != nil {
 		return nil, err
 	}
 	return data.Groups, nil
@@ -70,7 +70,7 @@ func (c *Client) MonthCategory(ctx context.Context, planID, month, categoryID st
 	var data struct {
 		Category Category `json:"category"`
 	}
-	if err := c.get(ctx, "/plans/"+planID+"/months/"+month+"/categories/"+categoryID, &data); err != nil {
+	if err := c.get(ctx, planPath(planID, "months", month, "categories", categoryID), &data); err != nil {
 		return Category{}, err
 	}
 	return data.Category, nil
@@ -108,7 +108,7 @@ func (c *Client) CreateCategory(ctx context.Context, planID string, category Sav
 	body := struct {
 		Category SaveCategory `json:"category"`
 	}{Category: category}
-	if err := c.do(ctx, http.MethodPost, "/plans/"+planID+"/categories", nil, body, &data); err != nil {
+	if err := c.do(ctx, http.MethodPost, planPath(planID, "categories"), nil, body, &data); err != nil {
 		return Category{}, err
 	}
 	if data.Category == nil {
@@ -124,7 +124,7 @@ func (c *Client) UpdateCategory(ctx context.Context, planID, categoryID string, 
 	body := struct {
 		Category SaveCategory `json:"category"`
 	}{Category: category}
-	if err := c.do(ctx, http.MethodPatch, "/plans/"+planID+"/categories/"+categoryID, nil, body, &data); err != nil {
+	if err := c.do(ctx, http.MethodPatch, planPath(planID, "categories", categoryID), nil, body, &data); err != nil {
 		return Category{}, err
 	}
 	if data.Category == nil {
@@ -142,7 +142,7 @@ type savedCategoryGroup struct {
 // without categories.
 func (c *Client) CreateCategoryGroup(ctx context.Context, planID, name string) (CategoryGroup, error) {
 	var data savedCategoryGroup
-	if err := c.do(ctx, http.MethodPost, "/plans/"+planID+"/category_groups", nil, categoryGroupBody(name), &data); err != nil {
+	if err := c.do(ctx, http.MethodPost, planPath(planID, "category_groups"), nil, categoryGroupBody(name), &data); err != nil {
 		return CategoryGroup{}, err
 	}
 	if data.Group == nil {
@@ -155,7 +155,7 @@ func (c *Client) CreateCategoryGroup(ctx context.Context, planID, name string) (
 // writes, and returns it as stored.
 func (c *Client) UpdateCategoryGroup(ctx context.Context, planID, groupID, name string) (CategoryGroup, error) {
 	var data savedCategoryGroup
-	if err := c.do(ctx, http.MethodPatch, "/plans/"+planID+"/category_groups/"+groupID, nil, categoryGroupBody(name), &data); err != nil {
+	if err := c.do(ctx, http.MethodPatch, planPath(planID, "category_groups", groupID), nil, categoryGroupBody(name), &data); err != nil {
 		return CategoryGroup{}, err
 	}
 	if data.Group == nil {

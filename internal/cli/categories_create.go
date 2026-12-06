@@ -3,6 +3,9 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"reflect"
+
+	"github.com/jmcampanini/ynab-cli/internal/categoryview"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
@@ -65,6 +68,7 @@ delete a category afterwards; it can hide one only in the app.
 
 			rest := fmt.Sprintf(" category %q", group.Name+": "+args[0])
 			category := previewCategory(ynab.Category{}, save, group, false)
+			s.notePreviewedTarget(cmd, save, category)
 			if !s.dryRun {
 				if category, err = s.client.CreateCategory(cmd.Context(), s.plan.ID, save); err != nil {
 					return err
@@ -81,4 +85,13 @@ delete a category afterwards; it can hide one only in the app.
 	_ = command.MarkFlagRequired("group")
 	completeFlags(command, a.completeCategoryGroups(), "group")
 	return command
+}
+
+var categoriesCreateTool = mcpTool{
+	description: `Create a category in a group and return it as stored with this month's amounts, optionally with a note and a target. Every target argument needs target_amount. The API cannot make a balance-by-date target: target_amount with target_date makes a monthly plan-your-spending target due that date. The API cannot delete a category afterwards. A name the group already has, ignoring case, is refused, as are the Credit Card Payments and internal groups.`,
+	effect:      mcpCreates,
+	record:      reflect.TypeFor[categoryview.WriteRecord](),
+	recordDoc:   "Category",
+	operands:    []mcpOperand{{name: "name", description: "The new category's name"}},
+	args:        targetArgs(map[string]mcpArg{"group": {description: "Category group ID or exact name, matched ignoring case"}}),
 }

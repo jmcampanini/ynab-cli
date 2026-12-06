@@ -2,9 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
-	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/spf13/cobra"
 )
 
@@ -28,7 +28,7 @@ the plans endpoint, then the months endpoint.
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -42,6 +42,8 @@ the plans endpoint, then the months endpoint.
 				records[i] = newMonthRecord(month)
 			}
 
+			summary := render.CountNoun(len(records), "month", "months")
+			noteSummary(cmd, summary)
 			records = limitRecords(&output, records)
 			out := cmd.OutOrStdout()
 			if output.machine() {
@@ -64,10 +66,17 @@ the plans endpoint, then the months endpoint.
 			if err := render.Table(out, columns, rows); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(out, render.CountNoun(len(records), "month", "months"))
+			_, err = fmt.Fprintln(out, summary)
 			return err
 		}),
 	}
 	output.bindRead(command, true)
 	return command
+}
+
+var monthsListTool = mcpTool{
+	description: `List every month of the plan, oldest first and including future months, with income, assigned, activity, ready to assign, and age of money.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[monthRecord](),
+	recordDoc:   "Month",
 }

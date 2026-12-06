@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -26,7 +25,7 @@ type enumValue struct {
 // Set accepts an allowed value and leaves the target unchanged on error.
 func (v enumValue) Set(value string) error {
 	if !slices.Contains(v.allowed, value) {
-		return fmt.Errorf("invalid --%s value %q: must be %s", v.name, value, strings.Join(v.allowed, ", "))
+		return flagErrorf("invalid %s value %q: must be %s", flagName(v.name), value, strings.Join(v.allowed, ", "))
 	}
 	*v.target = value
 	return nil

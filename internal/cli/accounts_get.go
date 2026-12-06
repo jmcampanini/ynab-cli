@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"reflect"
+
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/spf13/cobra"
@@ -25,7 +27,7 @@ one object.
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -49,4 +51,12 @@ one object.
 	output.bindRead(command, false)
 	command.ValidArgsFunction = a.completeAccounts()
 	return command
+}
+
+var accountsGetTool = mcpTool{
+	description: `Return one account, closed ones included, with its balances, type, and bank-link state.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[accountRecord](),
+	recordDoc:   "Account",
+	operands:    []mcpOperand{{name: "account", description: "Account ID or exact name, matched ignoring case"}},
 }

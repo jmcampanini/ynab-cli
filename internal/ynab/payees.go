@@ -21,7 +21,7 @@ func (c *Client) Payees(ctx context.Context, planID string) ([]Payee, error) {
 	var data struct {
 		Payees []Payee `json:"payees"`
 	}
-	if err := c.get(ctx, "/plans/"+planID+"/payees", &data); err != nil {
+	if err := c.get(ctx, planPath(planID, "payees"), &data); err != nil {
 		return nil, err
 	}
 	return data.Payees, nil
@@ -35,7 +35,7 @@ type savedPayee struct {
 // CreatePayee creates a payee with the name and returns it as stored.
 func (c *Client) CreatePayee(ctx context.Context, planID, name string) (Payee, error) {
 	var data savedPayee
-	if err := c.do(ctx, http.MethodPost, "/plans/"+planID+"/payees", nil, payeeBody(name), &data); err != nil {
+	if err := c.do(ctx, http.MethodPost, planPath(planID, "payees"), nil, payeeBody(name), &data); err != nil {
 		return Payee{}, err
 	}
 	if data.Payee == nil {
@@ -48,7 +48,7 @@ func (c *Client) CreatePayee(ctx context.Context, planID, name string) (Payee, e
 // returns it as stored.
 func (c *Client) UpdatePayee(ctx context.Context, planID, payeeID, name string) (Payee, error) {
 	var data savedPayee
-	if err := c.do(ctx, http.MethodPatch, "/plans/"+planID+"/payees/"+payeeID, nil, payeeBody(name), &data); err != nil {
+	if err := c.do(ctx, http.MethodPatch, planPath(planID, "payees", payeeID), nil, payeeBody(name), &data); err != nil {
 		return Payee{}, err
 	}
 	if data.Payee == nil {

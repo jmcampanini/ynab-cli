@@ -2,10 +2,10 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
-	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/spf13/cobra"
 )
 
@@ -30,7 +30,7 @@ Two requests: the plans endpoint, then the categories endpoint.
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -49,7 +49,12 @@ Two requests: the plans endpoint, then the categories endpoint.
 				records = append(records, newCategoryGroupRecord(group, includeHidden))
 			}
 
+			summary := render.CountNoun(len(records), "group", "groups")
 			records = limitRecords(&output, records)
+			if hiddenOut > 0 {
+				summary += fmt.Sprintf(", %d hidden not shown", hiddenOut)
+			}
+			noteSummary(cmd, summary)
 			out := cmd.OutOrStdout()
 			if output.machine() {
 				return writeRecords(out, output, records)
@@ -64,10 +69,6 @@ Two requests: the plans endpoint, then the categories endpoint.
 			if err := render.Table(out, columns, rows); err != nil {
 				return err
 			}
-			summary := render.CountNoun(len(records), "group", "groups")
-			if hiddenOut > 0 {
-				summary += fmt.Sprintf(", %d hidden not shown", hiddenOut)
-			}
 			_, err = fmt.Fprintln(out, summary)
 			return err
 		}),
@@ -75,4 +76,11 @@ Two requests: the plans endpoint, then the categories endpoint.
 	output.bindRead(command, true)
 	command.Flags().BoolVar(&includeHidden, "hidden", false, "Include hidden groups and count hidden categories")
 	return command
+}
+
+var categoryGroupsListTool = mcpTool{
+	description: `List the plan's category groups with how many categories each holds; a group's name is the "Group" part of a "Group: Name" category name. Hidden groups are left out unless hidden is set.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[categoryGroupRecord](),
+	recordDoc:   "Category group",
 }

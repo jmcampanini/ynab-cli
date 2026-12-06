@@ -1,9 +1,12 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
+	"maps"
+	"reflect"
 	"slices"
+
+	"github.com/jmcampanini/ynab-cli/internal/categoryview"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/jmcampanini/ynab-cli/internal/selection"
@@ -40,10 +43,10 @@ the update. The API cannot delete or hide a category.
 			flags := cmd.Flags()
 			fields := append([]string{"name", "note", "group", "no-target"}, targetFieldFlags...)
 			if !slices.ContainsFunc(fields, flags.Changed) {
-				return errors.New("give at least one field flag to change")
+				return flagErrorf("give at least one field to change, such as --name or --target")
 			}
 			if flags.Changed("name") && name == "" {
-				return errors.New("--name must not be empty")
+				return flagErrorf("--name must not be empty")
 			}
 			if err := target.validate(cmd, false); err != nil {
 				return err
@@ -87,9 +90,32 @@ the update. The API cannot delete or hide a category.
 			if err := target.resolve(cmd, s, &save, creditCard); err != nil {
 				return err
 			}
+			if save.TargetFrequency == "yearly" && save.TargetDate == nil {
+				// A target that stays yearly keeps the date it has.
+				if currentFrequency(category) != "yearly" || category.TargetDate == nil {
+					return errYearlyNeedsDate
+				}
+				date := *category.TargetDate
+				save.TargetDate = &date
+			}
+			if save.TargetFrequency != "" && !save.TargetAmount.Set {
+				if category.TargetType == nil {
+					return flagErrorf("category %q has no target to repeat; give --target with --target-frequency", args[0])
+				}
+				// The amount is per period, so it carries over only when
+				// the period stays the same; the API requires goal_target
+				// with goal_frequency, so that amount is sent.
+				current := currentFrequency(category)
+				if current != save.TargetFrequency {
+					return flagErrorf("category %q has a target of %s %s; changing how often it repeats changes what the amount means, so give --target with --target-frequency %s",
+						args[0], category.TargetAmount.Format(s.plan.CurrencyFormat), current, save.TargetFrequency)
+				}
+				save.SetTargetAmount(category.TargetAmount)
+			}
 
 			rest := fmt.Sprintf(" category %q", group.Name+": "+category.Name)
 			after := previewCategory(category, save, group, creditCard)
+			s.notePreviewedTarget(cmd, save, after)
 			if !s.dryRun {
 				if after, err = s.client.UpdateCategory(cmd.Context(), s.plan.ID, category.ID, save); err != nil {
 					return err
@@ -107,4 +133,52 @@ the update. The API cannot delete or hide a category.
 	command.ValidArgsFunction = a.completeCategories()
 	completeFlags(command, a.completeCategoryGroups(), "group")
 	return command
+}
+
+var categoriesUpdateTool = mcpTool{
+	description: `Change a category's name, note, group, or target, and return it as stored. Fields not given keep their values. target_amount alone on a category without a target makes a monthly plan-your-spending target. Credit card payment categories accept only target_amount. To change what is assigned in a month, use months_assign, months_move, or months_fund.`,
+	effect:      mcpSets,
+	record:      reflect.TypeFor[categoryview.WriteRecord](),
+	recordDoc:   "Category",
+	operands:    []mcpOperand{{name: "category", description: `Category ID, exact name, or "Group: Name", matched ignoring case; internal categories are refused`}},
+	args: targetArgs(map[string]mcpArg{
+		"name":      {description: "New name; a name another category of the group has, ignoring case, is refused"},
+		"note":      {description: "Note text; an empty string clears it"},
+		"group":     {description: "Move the category to this group, by ID or exact name"},
+		"no-target": {description: "Remove the target"},
+	}),
+}
+
+// targetArgs are the target arguments categories_create and
+// categories_update share, with the tool's own arguments added.
+func targetArgs(own map[string]mcpArg) map[string]mcpArg {
+	args := map[string]mcpArg{
+		"target":             {name: "target_amount", value: amountValue{positive: true}, description: "Target amount in currency units, greater than zero"},
+		"target-date":        {description: "Target due date, YYYY-MM-DD or YYYY-MM; alone it keeps the target's type and frequency"},
+		"target-frequency":   {description: "Make a plan-your-spending target that repeats monthly, weekly, or yearly, replacing any existing one, for target_amount or the current target's amount. Monthly may take target_date, weekly may not, and yearly requires it unless the target is already yearly with a date, which it keeps"},
+		"needs-whole-amount": {value: boolValue{}, description: "For plan-your-spending targets: true sets aside the full amount each period, false refills up to it"},
+	}
+	maps.Copy(args, own)
+	return args
+}
+
+// currentFrequency names how often a category's target repeats, as
+// --target-frequency would: monthly, weekly, or yearly, or a description
+// such as "every 2 months" or "with no repeat" for one it cannot name.
+func currentFrequency(category ynab.Category) string {
+	every := 1
+	if category.TargetCadenceFreq != nil {
+		every = *category.TargetCadenceFreq
+	}
+	if category.TargetCadence != nil && every == 1 {
+		for frequency, cadence := range targetCadences {
+			if cadence == *category.TargetCadence {
+				return frequency
+			}
+		}
+	}
+	if category.TargetCadence == nil || *category.TargetCadence == 0 {
+		return "with no repeat"
+	}
+	return "on another schedule"
 }

@@ -191,3 +191,22 @@ func TestFutureRefillWarningsIncludeExplicitHiddenCategories(t *testing.T) {
 		})
 	}
 }
+
+// TestPlansStatusWarnsAboutFutureRefillTargets checks that a future
+// month's status names the refill target whose underfunded amount the
+// web app may disagree with, as the category reads do.
+func TestPlansStatusWarnsAboutFutureRefillTargets(t *testing.T) {
+	h := newFutureRefillHarness(t)
+
+	stdout, stderr, err := h.executeStreams(t, "plans", "status", "--month", "2026-09", "--jsonl")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(stderr, "warning [future-refill-funding]") != 1 || !strings.Contains(stderr, "Bills: Internet (c1), 2026-09: API underfunded $0.00") {
+		t.Errorf("stderr = %q, want one warning naming Bills: Internet", stderr)
+	}
+	if strings.Contains(stdout, "future-refill-funding") {
+		t.Errorf("warning leaked into stdout: %q", stdout)
+	}
+}

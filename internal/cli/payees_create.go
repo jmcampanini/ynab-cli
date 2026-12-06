@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/input"
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -56,4 +57,12 @@ payee afterwards.
 	output.bind(command, false)
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "Print what would be created without creating it")
 	return command
+}
+
+var payeesCreateTool = mcpTool{
+	description: `Create a payee and return it as stored. A name another payee has, ignoring case, is refused. transactions_create with a new payee name also creates one. The API cannot delete or merge payees.`,
+	effect:      mcpCreates,
+	record:      reflect.TypeFor[payeeWriteRecord](),
+	recordDoc:   "Payee",
+	operands:    []mcpOperand{{name: "name", value: textValue{maxLength: 500}, description: "The new payee's name"}},
 }

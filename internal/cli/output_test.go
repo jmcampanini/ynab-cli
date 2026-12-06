@@ -155,13 +155,16 @@ func TestOutputValidationPrecedesWork(t *testing.T) {
 	}
 }
 
+// TestCategoryLimitKeepsOnlyShownRowsInGroupSubtotal checks that --limit
+// cuts the table and its subtotals, while the summary still counts every
+// matching category: the fixture has five visible and two hidden.
 func TestCategoryLimitKeepsOnlyShownRowsInGroupSubtotal(t *testing.T) {
 	h := newHarness(t)
 	out, diagnostics, err := h.executeStreams(t, "categories", "list", "--limit", "1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"Bills", "Internet", "$80.00", "1 category, 2 hidden not shown\n"} {
+	for _, text := range []string{"Bills", "Internet", "$80.00", "5 categories, 2 hidden not shown\n"} {
 		if !strings.Contains(out, text) {
 			t.Errorf("capped categories lack %q: %s", text, out)
 		}

@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"errors"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
@@ -31,11 +31,14 @@ listing with --all-unapproved, then one bulk update per 100 transactions.
     | xargs ynab transactions approve --allow-writes`,
 		Args: cobra.ArbitraryArgs,
 		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if err := requireIDs(args); err != nil {
+				return err
+			}
 			if err := oneOfIDsOrAll(args, "all-unapproved", allUnapproved); err != nil {
 				return err
 			}
 			if account != "" && !allUnapproved {
-				return errors.New("--account narrows --all-unapproved; with IDs, name the transactions alone")
+				return flagErrorf("--account narrows --all-unapproved; with IDs, name the transactions alone")
 			}
 
 			s, err := a.openTransactionWrite(cmd, dryRun)
@@ -84,4 +87,16 @@ func (s *writeSession) listUnapproved(cmd *cobra.Command, account string) ([]yna
 		transactions = []ynab.Transaction{}
 	}
 	return transactions, nil
+}
+
+var transactionsApproveTool = mcpTool{
+	description: `Mark transactions approved and return them as stored. Name them in ids, or set all_unapproved to approve everything awaiting approval since the plan's first month, optionally within one account; give ids or all_unapproved, not both. Approving an approved transaction changes nothing. Use transactions_list with unapproved to see what awaits approval.`,
+	effect:      mcpSets,
+	record:      reflect.TypeFor[writeRecord](),
+	recordDoc:   "Transaction",
+	operands:    []mcpOperand{{name: "ids", many: true, optional: true, description: "IDs of the transactions to approve. Not with all_unapproved"}},
+	args: map[string]mcpArg{
+		"all-unapproved": {value: switchValue{}, description: "Approve every transaction awaiting approval. Not with ids"},
+		"account":        {description: "With all_unapproved, approve only this account's transactions: an account ID or exact name"},
+	},
 }

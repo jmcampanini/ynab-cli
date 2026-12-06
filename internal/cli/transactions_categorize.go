@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
@@ -33,6 +34,9 @@ bulk update per 100 transactions.
   ynab transactions categorize --all-uncategorized --category "Fun: Misc"`,
 		Args: cobra.ArbitraryArgs,
 		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if err := requireIDs(args); err != nil {
+				return err
+			}
 			if err := oneOfIDsOrAll(args, "all-uncategorized", allUncategorized); err != nil {
 				return err
 			}
@@ -78,4 +82,16 @@ func (s *writeSession) transactionsToCategorize(cmd *cobra.Command, transactions
 		return []ynab.Transaction{}
 	}
 	return kept
+}
+
+var transactionsCategorizeTool = mcpTool{
+	description: `Set one category on transactions and return them as stored. Name them in ids, or set all_uncategorized for every transaction without one; tracking-account transactions and transfers between plan accounts are skipped, and a notice counts them. Credit Card Payments categories are refused, and the API ignores a category on a split.`,
+	effect:      mcpSets,
+	record:      reflect.TypeFor[writeRecord](),
+	recordDoc:   "Transaction",
+	operands:    []mcpOperand{{name: "ids", many: true, optional: true, description: "IDs of the transactions to categorize. Not with all_uncategorized"}},
+	args: map[string]mcpArg{
+		"category":          {description: `Category ID, exact name, or "Group: Name"`},
+		"all-uncategorized": {value: switchValue{}, description: "Categorize every transaction without a category. Not with ids"},
+	},
 }

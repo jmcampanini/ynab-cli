@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/jmcampanini/ynab-cli/internal/status"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
 	"github.com/spf13/cobra"
@@ -32,7 +31,7 @@ func (a *app) openWrite(cmd *cobra.Command, dryRun bool) (*writeSession, error) 
 		return nil, status.WritesDisabled(loaded.Path)
 	}
 
-	plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+	plan, err := a.plan(cmd.Context(), client, loaded.Config)
 	if err != nil {
 		return nil, err
 	}

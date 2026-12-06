@@ -1,8 +1,10 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
+	"reflect"
+
+	"github.com/jmcampanini/ynab-cli/internal/categoryview"
 
 	"github.com/jmcampanini/ynab-cli/internal/input"
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -41,7 +43,7 @@ endpoint, the month, then the write.
 				return err
 			}
 			if (add || subtract) && amount <= 0 {
-				return errors.New("--add and --subtract take a positive amount")
+				return flagErrorf("--add and --subtract take a positive amount")
 			}
 			target, err := ms.category(args[0])
 			if err != nil {
@@ -67,4 +69,20 @@ endpoint, the month, then the write.
 	command.MarkFlagsMutuallyExclusive("add", "subtract")
 	command.ValidArgsFunction = firstOperand(a.completeCategories())
 	return command
+}
+
+var monthsAssignTool = mcpTool{
+	description: `Set one category's assigned amount for a month and return its row as stored. amount becomes the assigned amount and may be negative; with add or subtract, a positive amount changes the current assigned amount. It does not check ready to assign: months_move, months_cover, and months_fund take money from a source and check it.`,
+	effect:      mcpAdjusts,
+	record:      reflect.TypeFor[categoryview.WriteRecord](),
+	recordDoc:   "Category",
+	operands: []mcpOperand{
+		{name: "category", description: `Category ID, exact name, or "Group: Name"`},
+		{name: "amount", value: amountValue{}, description: "Assigned amount in currency units, or with add or subtract the positive change"},
+	},
+	args: map[string]mcpArg{
+		"month":    {description: "Month to write: current, YYYY-MM, or YYYY-MM-01"},
+		"add":      {value: switchValue{}, description: "Add amount to the current assigned amount"},
+		"subtract": {value: switchValue{}, description: "Subtract amount from the current assigned amount"},
+	},
 }

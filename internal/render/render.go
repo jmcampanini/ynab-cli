@@ -2,6 +2,7 @@
 package render
 
 import (
+	"bytes"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -119,10 +120,14 @@ func fieldValue(value reflect.Value, index []int) (reflect.Value, bool) {
 // csvCell renders one field value as its JSON text, with strings unquoted
 // and null empty.
 func csvCell(value any) (string, error) {
-	encoded, err := json.Marshal(value)
-	if err != nil {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	// Nested JSON keeps &, <, and > as written, as the JSON formats do.
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
 		return "", err
 	}
+	encoded := bytes.TrimSuffix(buffer.Bytes(), []byte("\n"))
 	text := string(encoded)
 	switch {
 	case text == "null":

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"reflect"
+
 	"github.com/jmcampanini/ynab-cli/internal/render"
 	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/spf13/cobra"
@@ -25,7 +27,7 @@ payees endpoint. --jsonl prints one object.
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -58,4 +60,12 @@ payees endpoint. --jsonl prints one object.
 	output.bindRead(command, false)
 	command.ValidArgsFunction = a.completePayees()
 	return command
+}
+
+var payeesGetTool = mcpTool{
+	description: `Return one payee; a transfer payee names the account it stands for.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[payeeRecord](),
+	recordDoc:   "Payee",
+	operands:    []mcpOperand{{name: "payee", description: "Payee ID or exact name, matched ignoring case"}},
 }

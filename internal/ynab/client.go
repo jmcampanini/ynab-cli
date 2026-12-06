@@ -10,13 +10,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // DefaultBaseURL is the production API root.
 const DefaultBaseURL = "https://api.ynab.com/v1"
+
+// RequestTimeout is how long one request may take, from connecting to the
+// last byte of the answer, unless HTTPClient says otherwise.
+const RequestTimeout = 30 * time.Second
 
 // maxErrorBody bounds how much of an unexpected response is read for the
 // error message.
@@ -51,6 +58,10 @@ func (c *Client) getQuery(ctx context.Context, path string, query url.Values, ou
 // non-nil body is sent as JSON. Any 2xx status is a success; the API
 // answers some creates with 200 and others with 201.
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body, out any) error {
+	if err := checkPlanPath(path); err != nil {
+		return err
+	}
+	resource := resourceOf(path)
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
@@ -69,13 +80,23 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	defer func() { _ = response.Body.Close() }()
 
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return decodeError(response)
+		err := decodeError(response)
+		var apiErr *Error
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+			apiErr.Resource = resource
+		}
+		return err
 	}
 	var envelope struct {
 		Data json.RawMessage `json:"data"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&envelope); err != nil {
-		return fmt.Errorf("decode response from %s: %w", path, err)
+		err = fmt.Errorf("decode response from %s: %w", path, err)
+		if method != http.MethodGet {
+			// The API accepted the write, but what it stored is unknown.
+			return &OutcomeUnknownError{Method: method, Path: path, Err: err}
+		}
+		return err
 	}
 	if err := json.Unmarshal(envelope.Data, out); err != nil {
 		return fmt.Errorf("decode response from %s: %w", path, err)
@@ -105,6 +126,101 @@ func (c *Client) Raw(ctx context.Context, method, path string, body []byte) (Raw
 		return RawResponse{}, fmt.Errorf("read response from %s: %w", path, err)
 	}
 	return RawResponse{Body: read, Status: response.StatusCode}, nil
+}
+
+// planPath is the path of a plan's resource: "/plans/", the plan ID, then
+// each segment, every one escaped so an ID can neither add a segment, a
+// query, or a dot segment, nor be read as anything but one segment. An
+// empty segment stays empty, which do refuses.
+func planPath(planID string, segments ...string) string {
+	var path strings.Builder
+	path.WriteString("/plans")
+	for _, segment := range append([]string{planID}, segments...) {
+		path.WriteByte('/')
+		switch segment {
+		case ".", "..":
+			path.WriteString(strings.ReplaceAll(segment, ".", "%2E"))
+		default:
+			path.WriteString(url.PathEscape(segment))
+		}
+	}
+	return path.String()
+}
+
+// CheckID refuses text that cannot be an ID in a request path: an empty
+// one, a dot segment, or one holding a character that a server could read
+// as a separator or decode into one, even escaped. The IDs the API gives,
+// UUIDs and a scheduled instance's UUID with a date suffix, pass.
+func CheckID(id string) error {
+	bad := func(r rune) bool {
+		return strings.ContainsRune(`/\?#%`, r) || unicode.IsSpace(r) || unicode.IsControl(r)
+	}
+	switch {
+	case id == "":
+		return errors.New("an ID is empty; give each ID in full")
+	case id == "." || id == ".." || strings.ContainsFunc(id, bad):
+		return fmt.Errorf("%q is not an ID; an ID is never . or .. and has no /, \\, ?, #, %%, spaces, or control characters", id)
+	}
+	return nil
+}
+
+// checkPlanPath refuses a plan's resource path whose segments are not all
+// IDs, before any request, as a backstop for the commands' own checks.
+func checkPlanPath(path string) error {
+	rest, ok := strings.CutPrefix(path, "/plans/")
+	if !ok {
+		return nil
+	}
+	for _, segment := range strings.Split(rest, "/") {
+		id, err := url.PathUnescape(segment)
+		if err != nil {
+			id = segment
+		}
+		if err := CheckID(id); err != nil {
+			return fmt.Errorf("request %s: %w", path, err)
+		}
+	}
+	return nil
+}
+
+// resourceOf names what a plan's resource path asks for, such as
+// "transaction X" or "category C in month M", for a not-found error; the
+// API's own detail is often only "Resource not found". A path that ends
+// in a collection names the record that holds it.
+func resourceOf(path string) string {
+	rest, ok := strings.CutPrefix(path, "/plans/")
+	if !ok {
+		return ""
+	}
+	segments := strings.Split(rest, "/")
+	for i, segment := range segments {
+		if unescaped, err := url.PathUnescape(segment); err == nil {
+			segments[i] = unescaped
+		}
+	}
+	// segments are the plan ID, then collection and ID pairs.
+	pairs := [][2]string{{"plans", segments[0]}}
+	for i := 1; i+1 < len(segments); i += 2 {
+		pairs = append(pairs, [2]string{segments[i], segments[i+1]})
+	}
+	if len(pairs) > 1 {
+		pairs = pairs[1:]
+	}
+	var names []string
+	for i := len(pairs) - 1; i >= 0; i-- {
+		names = append(names, singular(pairs[i][0])+" "+pairs[i][1])
+	}
+	return strings.Join(names, " in ")
+}
+
+// singular is a collection's record kind, such as "scheduled transaction"
+// for scheduled_transactions.
+func singular(collection string) string {
+	kind := strings.ReplaceAll(collection, "_", " ")
+	if stem, ok := strings.CutSuffix(kind, "ies"); ok {
+		return stem + "y"
+	}
+	return strings.TrimSuffix(kind, "s")
 }
 
 // URL returns the absolute URL a path relative to the API root resolves to.
@@ -138,18 +254,49 @@ func (c *Client) send(ctx context.Context, method, path string, payload []byte) 
 
 	httpClient := c.HTTPClient
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
+		httpClient = &http.Client{Timeout: RequestTimeout}
 	}
 	response, err := httpClient.Do(request)
 	if err != nil {
 		var urlErr *url.Error
 		if errors.As(err, &urlErr) && urlErr.Timeout() {
-			return nil, fmt.Errorf("request %s timed out after 30s", path)
+			err = fmt.Errorf("request %s timed out: %w", path, err)
+			if httpClient.Timeout > 0 {
+				err = fmt.Errorf("request %s timed out after %s: %w", path, httpClient.Timeout, urlErr)
+			}
+		} else {
+			err = fmt.Errorf("request %s: %w", path, err)
 		}
-		return nil, fmt.Errorf("request %s: %w", path, err)
+		if method != http.MethodGet && !neverSent(err) {
+			return nil, &OutcomeUnknownError{Method: method, Path: path, Err: err}
+		}
+		return nil, err
 	}
 	return response, nil
 }
+
+// neverSent reports whether a request failed before it could reach the
+// API: the connection was never made.
+func neverSent(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
+}
+
+// OutcomeUnknownError is a write that may have reached the API without its
+// answer arriving: the request timed out, the connection broke, or the
+// response could not be read. The change may or may not have been
+// applied.
+type OutcomeUnknownError struct {
+	Method string
+	Path   string
+	Err    error
+}
+
+func (e *OutcomeUnknownError) Error() string {
+	return fmt.Sprintf("%v; the outcome of %s %s is unknown, so the change may or may not have been applied: read the records it would change before retrying", e.Err, e.Method, e.Path)
+}
+
+func (e *OutcomeUnknownError) Unwrap() error { return e.Err }
 
 // decodeError maps a non-2xx response to *Error. A body that is not the
 // documented error envelope still yields an *Error carrying the status.

@@ -84,6 +84,10 @@ categories update, months assign, move, cover, fund):
   activity            amount
   available           amount; negative when overspent
   target              object; omitted when the category has no target
+    description         the target in words, such as "plan your spending
+                        (NEED): 800.00 monthly, due on the last day of
+                        the month, set aside the full amount each
+                        period"
     type                TB, TBD, MF, NEED, or DEBT
     amount              amount
     date                YYYY-MM-DD; omitted unless the type has one
@@ -106,8 +110,12 @@ categories update, months assign, move, cover, fund):
                       --dry-run; omitted otherwise in JSONL and false in
                       CSV. A month write's dry run applies the change
                       arithmetically to assigned, available, and
-                      underfunded; a category create or update's dry run
-                      previews the target's type, amount, and date.
+                      underfunded, and leaves out overall_funded,
+                      overall_left, and percent_complete; a category
+                      create or update's dry run previews the target's
+                      type, amount, and date, and leaves out the progress
+                      the API computes from a changed target. Either
+                      notes what it left out on stderr.
   In CSV target is one compact JSON cell, empty without a target.
 
 Category group (category-groups list, create, rename):
@@ -204,10 +212,17 @@ Scheduled transaction (scheduled list, scheduled get):
   flag_name             omitted when unset
   transfer_account      account name; omitted unless a transfer
   transfer_account_id   string; omitted unless a transfer
-  subtransactions       array of lines with id, payee, payee_id,
-                        category, category_id, memo, amount,
-                        transfer_account, transfer_account_id; omitted
-                        unless a split. CSV keeps the array in one cell.
+  subtransactions       array of lines; omitted unless a split. CSV
+                        keeps the array in one cell.
+    id                    string
+    payee                 string; omitted when absent
+    payee_id              string; omitted when absent
+    category              string; omitted when uncategorized
+    category_id           string; omitted when uncategorized
+    memo                  string; omitted when empty
+    amount                amount
+    transfer_account      account name; omitted unless a transfer
+    transfer_account_id   string; omitted unless a transfer
 
 Money movement (money-movements list):
   id         string
@@ -226,7 +241,7 @@ Import (transactions import --jsonl):
   transaction_ids   array of their ids; empty when none
 
 Status (plans status --jsonl):
-  month                   YYYY-MM, the current month
+  month                   YYYY-MM, the month summarized
   ready_to_assign         amount; negative when overassigned
   age_of_money            days; omitted until the plan has one
   overspent_count         categories with available below zero
@@ -237,6 +252,17 @@ Status (plans status --jsonl):
   uncategorized_count     integer
   import_error_accounts   array of open account names in direct import
                           error; empty when none
+  overspent               the overspent categories; empty when none
+    id                      category id
+    name                    category name
+    group                   category group name
+    amount                  amount available, below zero
+  underfunded             the categories whose targets still need money;
+                          empty when none
+    id                      category id
+    name                    category name
+    group                   category group name
+    amount                  amount the target still needs this month
 
 Funding report (reports funding):
   id                 string

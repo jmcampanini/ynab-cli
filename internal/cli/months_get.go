@@ -2,12 +2,12 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/categoryview"
 	"github.com/jmcampanini/ynab-cli/internal/config"
 	"github.com/jmcampanini/ynab-cli/internal/dates"
 	"github.com/jmcampanini/ynab-cli/internal/render"
-	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
 	"github.com/spf13/cobra"
 )
@@ -42,7 +42,7 @@ from 'ynab categories list --month MONTH --jsonl'.
 			if err != nil {
 				return err
 			}
-			plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+			plan, err := a.plan(cmd.Context(), client, loaded.Config)
 			if err != nil {
 				return err
 			}
@@ -91,4 +91,12 @@ from 'ynab categories list --month MONTH --jsonl'.
 	}
 	output.bindRead(command, false)
 	return command
+}
+
+var monthsGetTool = mcpTool{
+	description: `Return one month's totals: income, assigned, activity, ready to assign, and age of money. categories_list with month gives its category rows.`,
+	effect:      mcpReads,
+	record:      reflect.TypeFor[monthRecord](),
+	recordDoc:   "Month",
+	operands:    []mcpOperand{{name: "month", optional: true, description: "current (the default), YYYY-MM, or YYYY-MM-01"}},
 }

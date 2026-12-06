@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
 	"github.com/spf13/cobra"
 )
@@ -30,7 +29,7 @@ func (a *app) complete(list nameLister) completer {
 		if err != nil {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
-		plan, err := selection.Plan(cmd.Context(), client, loaded.Config)
+		plan, err := a.plan(cmd.Context(), client, loaded.Config)
 		if err != nil {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}

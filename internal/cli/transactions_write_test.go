@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -136,7 +137,7 @@ func TestCreateSendsSingleSplitAndTransferBodies(t *testing.T) {
 		{
 			"split with Group: Name and a memo",
 			[]string{"--account", "Visa", "--date", "today", "--amount", "-100", "--payee", "p2", "--split", "Bills: Internet=-40:router", "--split", "Dining Out=-60"},
-			`{"account_id":"a2","date":"2026-09-15","amount":-100000,"payee_id":"p2","subtransactions":[{"category_id":"c1","memo":"router","amount":-40000},{"category_id":"c3","amount":-60000}]}`,
+			`{"account_id":"a2","date":"2026-09-15","amount":-100000,"payee_id":"p2","subtransactions":[{"category_id":"c1","memo":"router","amount":-40000},{"category_id":"c3","amount":-60000}],"category_id":null}`,
 		},
 		{
 			"transfer",
@@ -161,6 +162,20 @@ func TestCreateSendsSingleSplitAndTransferBodies(t *testing.T) {
 				t.Errorf("create --jsonl = %q, want the stored record without a dry_run mark", out)
 			}
 		})
+	}
+}
+
+// TestCreateTransferClaimsNoNewPayee is the regression test for a transfer
+// reported as creating the account's transfer payee, which already exists.
+func TestCreateTransferClaimsNoNewPayee(t *testing.T) {
+	h := newHarness(t)
+
+	out, err := h.execute(t, "transactions", "create", "--account", "Chase Checking", "--date", "today", "--amount", "-500", "--transfer-to", "Visa", "--allow-writes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out, "\ncreated 1 transaction\n") {
+		t.Errorf("transfer create =\n%s\nwant it to end with the line \"created 1 transaction\" and claim no payee", out)
 	}
 }
 
@@ -213,6 +228,8 @@ func TestBulkFieldCommandsSendTheirBodies(t *testing.T) {
 	}{
 		{[]string{"update", "t3", "t5", "--memo", "", "--flag", "none", "--transfer-to", "Chase Checking"}, `{"transactions":[{"flag_color":null,"id":"t3","memo":"","payee_id":"tp1"},{"flag_color":null,"id":"t5","memo":"","payee_id":"tp1"}]}`, "updated 2 transactions"},
 		{[]string{"update", "t3", "--payee", "Corner Store"}, `{"transactions":[{"id":"t3","payee_name":"Corner Store"}]}`, `updated 1 transaction and created the payee "Corner Store"`},
+		// t3 is a plain -12.34 Visa transaction in Dining Out (c3); Rent is c2.
+		{[]string{"update", "t3", "--split", "Rent=-10", "--split", "Dining Out=-2.34:snacks"}, `{"transactions":[{"id":"t3","subtransactions":[{"category_id":"c2","amount":-10000},{"category_id":"c3","memo":"snacks","amount":-2340}],"category_id":null}]}`, "updated 1 transaction"},
 		{[]string{"categorize", "--category", "Bills: Internet", "t5"}, `{"transactions":[{"category_id":"c1","id":"t5"}]}`, "categorized 1 transaction"},
 		{[]string{"categorize", "--all-uncategorized", "--category", "c3"}, `{"transactions":[{"category_id":"c3","id":"t5"},{"category_id":"c3","id":"t4"}]}`, "categorized 2 transactions"},
 		{[]string{"approve", "--all-unapproved", "--account", "Visa"}, `{"transactions":[{"approved":true,"id":"t3"}]}`, "approved 1 transaction"},
@@ -398,8 +415,9 @@ func TestInvalidWritesUseTheCorrectExitStatusWithoutWriting(t *testing.T) {
 	}{
 		{[]string{"create", "--date", "today", "--amount", "1"}, "account", status.ExitUsage},
 		{[]string{"create", "--account", "Visa", "--date", "today", "--amount", "-1", "--split", "Rent=-1", "--category", "Rent"}, "--split and --category", status.ExitFailure},
-		{[]string{"create", "--account", "Visa", "--date", "today", "--amount", "-1", "--split", "Rent"}, "invalid --split", status.ExitFailure},
-		{[]string{"create", "--account", "Visa", "--date", "today", "--amount", "-1", "--split", "Rent=-2"}, "--split lines total -2.00 but --amount is -1.00", status.ExitFailure},
+		{[]string{"create", "--account", "Visa", "--date", "today", "--amount", "-1", "--split", "Rent", "--split", "Dining Out=-1"}, "invalid --split", status.ExitFailure},
+		{[]string{"create", "--account", "Visa", "--date", "today", "--amount", "-1", "--split", "Rent=-1"}, "a split needs two or more --split lines; for one category, use --category", status.ExitFailure},
+		{[]string{"create", "--account", "Visa", "--date", "today", "--amount", "-1", "--split", "Rent=-2", "--split", "Dining Out=-1"}, "--split lines total -3.00 but --amount is -1.00", status.ExitFailure},
 		{[]string{"create", "--account", "Visa", "--date", "today", "--amount", "-1", "--import-id", strings.Repeat("x", 37)}, "at most 36", status.ExitFailure},
 		{[]string{"create", "--account", "Visa", "--date", "today", "--amount", "1,000"}, "invalid amount", status.ExitFailure},
 		{[]string{"create", "--account", "Visa", "--date", "today", "--amount", "1.234"}, "at most 2 decimal places", status.ExitFailure},
@@ -408,8 +426,12 @@ func TestInvalidWritesUseTheCorrectExitStatusWithoutWriting(t *testing.T) {
 		{[]string{"create", "--account", "Visa", "--date", "today", "--amount", "-1", "--payee", "Transfer : Chase Checking", "--category", "Rent"}, "--category is not allowed", status.ExitFailure},
 		{[]string{"create", "--account", "Visa", "--date", "today", "--amount", "-1", "--payee", ""}, "--payee needs", status.ExitFailure},
 		{[]string{"create", "--account", "Visa", "--date", "next week", "--amount", "-1"}, "invalid date", status.ExitFailure},
-		{[]string{"update", "t3"}, "at least one field flag", status.ExitFailure},
-		{[]string{"update", "t3", "--split", "Rent=-1"}, "unknown flag", status.ExitUsage},
+		{[]string{"update", "t3"}, "give at least one field to change", status.ExitFailure},
+		{[]string{"update", "t3", "--split", "Rent=-1", "--split", "Dining Out=-1"}, "split lines total -$2.00 but transaction t3's amount is -$12.34", status.ExitFailure},
+		{[]string{"update", "t3", "--split", "Rent=-12.34"}, "a split needs two or more --split lines", status.ExitFailure},
+		{[]string{"update", "t1", "--split", "Rent=-60", "--split", "Dining Out=-40"}, "transaction t1 is already a split; the API cannot change its lines", status.ExitFailure},
+		{[]string{"update", "t3", "t5", "--split", "Rent=-1", "--split", "Dining Out=-1"}, "--split takes one transaction; name one ID", status.ExitFailure},
+		{[]string{"update", "t3", "--split", "Rent=-1", "--category", "Rent"}, "[category split]", status.ExitUsage},
 		{[]string{"update", "t3", "--import-id", "x"}, "unknown flag", status.ExitUsage},
 		{[]string{"approve"}, "--all-unapproved", status.ExitFailure},
 		{[]string{"approve", "t3", "--all-unapproved"}, "not both", status.ExitFailure},
@@ -420,6 +442,11 @@ func TestInvalidWritesUseTheCorrectExitStatusWithoutWriting(t *testing.T) {
 		{[]string{"flag", "t3"}, `required flag(s) "flag" not set`, status.ExitUsage},
 		{[]string{"flag", "--flag", "pink", "t3"}, "invalid --flag", status.ExitUsage},
 		{[]string{"delete"}, "accepts 1 arg", status.ExitUsage},
+		{[]string{"delete", ""}, "an ID is empty", status.ExitFailure},
+		{[]string{"create", "--account", "Visa", "--date", "2099-01-01", "--amount", "-1", "--dry-run"}, "--date 2099-01-01 is after today", status.ExitFailure},
+		{[]string{"update", "t3", "--date", "2099-01-01", "--dry-run"}, "the API refuses future dates", status.ExitFailure},
+		{[]string{"get", ""}, "an ID is empty", status.ExitFailure},
+		{[]string{"approve", "t3", ""}, "an ID is empty", status.ExitFailure},
 		{[]string{"import", "extra"}, "unknown command", status.ExitUsage},
 	}
 	for _, tc := range cases {
@@ -564,11 +591,22 @@ func TestCreateClaimsANewPayeeOnlyFromTheStoredRecord(t *testing.T) {
 }
 
 func TestDuplicateImportIDNamesTheImportID(t *testing.T) {
-	h := newHarness(t)
-
-	out, err := h.execute(t, "transactions", "create", "--account", "Visa", "--date", "today", "--amount", "-1", "--import-id", "dup", "--allow-writes")
-
-	if err == nil || out != "" || status.Code(err) != status.ExitFailure || !strings.Contains(err.Error(), `import id "dup" is already on a transaction: conflict`) {
-		t.Errorf("create with a duplicate import id = %q, %v (exit %d)", out, err, status.Code(err))
+	tests := []struct{ importID, want string }{
+		// t3 in the fixture is the Visa transaction with this import id.
+		{"YNAB:-12340:2026-09-10:1", `nothing created: import id "YNAB:-12340:2026-09-10:1" is already on transaction t3 (2026-09-10, Amazon, -$12.34); see it with ynab transactions get t3`},
+		// The stub refuses "dup" though no transaction has it.
+		{"dup", `nothing created: import id "dup" is already on a transaction of the account: conflict`},
+	}
+	for _, test := range tests {
+		h := newHarness(t)
+		out, err := h.execute(t, "transactions", "create", "--account", "Visa", "--date", "today", "--amount", "-1", "--import-id", test.importID, "--allow-writes")
+		if err == nil || out != "" || status.Code(err) != status.ExitFailure || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("create with import id %q = %q, %v (exit %d), want %q", test.importID, out, err, status.Code(err), test.want)
+		}
+		// t3 predates today, 2026-09-15, so the lookup reads from today,
+		// then from the plan's first month.
+		if !slices.Equal(h.requests[len(h.requests)-2:], []string{"/plans/p1/accounts/a2/transactions?since_date=2026-09-15", "/plans/p1/accounts/a2/transactions?since_date=2024-01-01"}) {
+			t.Errorf("requests = %v, want the two account reads last", h.requests)
+		}
 	}
 }

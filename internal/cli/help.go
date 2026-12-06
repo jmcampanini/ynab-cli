@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"fmt"
-
 	"github.com/spf13/cobra"
 )
 
@@ -35,7 +33,7 @@ func findHelp(root *cobra.Command, args []string) (*cobra.Command, error) {
 		return nil, err
 	}
 	if len(remaining) != 0 {
-		return nil, fmt.Errorf("unknown command %q for %q; see '%s --help'", remaining[0], target.CommandPath(), target.CommandPath())
+		return nil, flagErrorf("unknown command %q for %q; see '%s --help'", remaining[0], target.CommandPath(), target.CommandPath())
 	}
 	return target, nil
 }

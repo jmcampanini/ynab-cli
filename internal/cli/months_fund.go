@@ -1,8 +1,8 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
+	"reflect"
 
 	"github.com/jmcampanini/ynab-cli/internal/categoryview"
 	"github.com/jmcampanini/ynab-cli/internal/render"
@@ -38,9 +38,9 @@ one write per category, the source first.
 		RunE: run(func(cmd *cobra.Command, args []string) error {
 			switch {
 			case len(args) > 0 && allUnderfunded:
-				return errors.New("give categories or --all-underfunded, not both")
+				return flagErrorf("give categories or --all-underfunded, not both")
 			case len(args) == 0 && !allUnderfunded:
-				return errors.New("give at least one category or --all-underfunded")
+				return flagErrorf("give at least one category or --all-underfunded")
 			}
 
 			ms, err := a.openMonth(cmd, dryRun, monthText)
@@ -67,6 +67,7 @@ one write per category, the source first.
 				skippedText = fmt.Sprintf(", %s already funded", render.CountNoun(skipped, "category", "categories"))
 			}
 			if len(targets) == 0 {
+				ms.noteMoneyMove(cmd, moneySource{readyToAssign: true}, 0, nil)
 				return ms.printCategories(cmd, output, nil, fmt.Sprintf("nothing to fund in %s%s", ms.shortMonth(), skippedText))
 			}
 
@@ -81,11 +82,11 @@ one write per category, the source first.
 				}
 				for _, target := range targets {
 					if source.same(moneySource{category: target}) {
-						return fmt.Errorf("--from names %s, one of the categories to fund", target.qualifiedName())
+						return flagErrorf("--from names %s, one of the categories to fund", target.qualifiedName())
 					}
 				}
 			}
-			if err := ms.checkAvailable(source, total, force); err != nil {
+			if err := ms.checkAvailable(source, total, force, "fund fewer categories"); err != nil {
 				return err
 			}
 
@@ -96,6 +97,7 @@ one write per category, the source first.
 			for _, target := range targets {
 				writes = append(writes, assignment{assigned: target.category.Assigned + *target.category.TargetUnderfunded, before: target})
 			}
+			ms.noteMoneyMove(cmd, source, total, writes)
 			rest := fmt.Sprintf(" %s with %s from %s in %s%s", render.CountNoun(len(targets), "category", "categories"), total.Format(currency), source.name(), ms.shortMonth(), skippedText)
 			return ms.apply(cmd, output, writes, render.WriteSummary(ms.dryRun, "funded", "fund", rest))
 		}),
@@ -148,4 +150,19 @@ func (ms *monthSession) fundingCategories(queries []string) ([]monthCategory, er
 		}
 	}
 	return targets, nil
+}
+
+var monthsFundTool = mcpTool{
+	description: `Assign each category what its target still needs this month (its underfunded amount) and return the changed rows as stored. Name the categories, or set all_underfunded for every visible category whose target needs money. A named category without a target fails; one that needs nothing is skipped. The money comes from ready to assign or from. When the source has less than the total, nothing changes and the call fails, unless force takes it anyway and leaves the source negative. details gives the source's balance and each category's assigned amount, before and after. Writes go one category at a time; if one fails, the error lists what was applied and how to reverse it.`,
+	effect:      mcpAdjusts,
+	record:      reflect.TypeFor[categoryview.WriteRecord](),
+	recordDoc:   "Category",
+	details:     reflect.TypeFor[monthWriteDetails](),
+	operands:    []mcpOperand{{name: "categories", many: true, optional: true, description: `Categories to fund, each an ID, exact name, or "Group: Name". Not with all_underfunded`}},
+	args: map[string]mcpArg{
+		"month":           {description: "Month to fund: current, YYYY-MM, or YYYY-MM-01"},
+		"all-underfunded": {value: switchValue{}, description: "Fund every visible category whose target needs money this month. Not with categories"},
+		"from":            {description: `Source of the money: a category ID, exact name, or "Group: Name", or ready-to-assign, the default`},
+		"force":           {description: "Fund even when the source has less than the total, leaving it negative"},
+	},
 }

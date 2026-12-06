@@ -25,13 +25,35 @@ mkdir -p build
 go build -trimpath -buildvcs=false -ldflags "-X github.com/jmcampanini/ynab-cli/internal/cli.Version=${version}" -o build/ynab .
 '''
 
+[tasks.build-fake-api]
+description = "Build build/fakeynab, the fake YNAB API server for tests and experiments."
+run = '''
+mkdir -p build
+go build -trimpath -buildvcs=false -o build/fakeynab ./internal/cmd/fakeynab
+'''
+
+[tasks.build-fake-cli]
+description = "Build build/ynab-fake, the CLI with the fakeapi tag that reads YNAB_BASE_URL and YNAB_NOW."
+run = '''
+version="$(git describe --tags --dirty --always 2>/dev/null || printf 'unknown')"
+mkdir -p build
+go build -trimpath -buildvcs=false -tags fakeapi -ldflags "-X github.com/jmcampanini/ynab-cli/internal/cli.Version=${version}" -o build/ynab-fake .
+'''
+
+# The fakeapi build tag swaps files in internal/cli, so tests and lint run once per build.
 [tasks.test]
-description = "Run all tests uncached with the race detector."
-run = "go test -count=1 -race ./..."
+description = "Run all tests uncached with the race detector, without and with the fakeapi tag."
+run = [
+  "go test -count=1 -race ./...",
+  "go test -count=1 -race -tags fakeapi ./...",
+]
 
 [tasks.lint]
-description = "Run static analysis and report unformatted code."
-run = "golangci-lint run"
+description = "Run static analysis and report unformatted code, without and with the fakeapi tag."
+run = [
+  "golangci-lint run",
+  "golangci-lint run --build-tags fakeapi",
+]
 
 [tasks.lint-fix]
 description = "Apply the fixes static analysis can make, including formatting."
@@ -79,7 +101,7 @@ run = "govulncheck ./..."
 # check is read-only: it must leave the tracked tree unchanged and create nothing outside ignored paths. CI asserts a clean checkout before and after it. Add report-only tasks here; fixers (fmt, lint-fix, tidy) stay out.
 [tasks.check]
 description = "Run the complete local verification contract."
-depends = ["fmt-check", "tidy-check", "lint", "lint-markdown", "test", "build", "version-check", "vuln", "release-snapshot"]
+depends = ["fmt-check", "tidy-check", "lint", "lint-markdown", "test", "build", "build-fake-api", "build-fake-cli", "version-check", "vuln", "release-snapshot"]
 
 [tasks.release-snapshot]
 description = "Build release archives into dist/ with GoReleaser without publishing."

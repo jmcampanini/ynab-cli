@@ -34,6 +34,7 @@ func checkGroupName(name string, groups []ynab.CategoryGroup, exceptID string) e
 // printCategoryGroup writes one group as a field listing, or one JSONL
 // object, followed in human output by the summary line.
 func (s *writeSession) printCategoryGroup(cmd *cobra.Command, output outputFlags, group ynab.CategoryGroup, summary string) error {
+	noteSummary(cmd, summary)
 	record := categoryGroupWriteRecord{categoryGroupRecord: newCategoryGroupRecord(group, false), DryRun: s.dryRun}
 	out := cmd.OutOrStdout()
 	if output.jsonl {

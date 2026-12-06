@@ -197,7 +197,8 @@ var (
 // lacks, so a test can send hundreds of ids; a delete returns the row;
 // an import returns two ids. An update entry whose id is "boom" fails
 // with 500 so a later batch can fail, and one whose id is "drop" is left
-// out of the answer. A create whose import_id is "dup" is a 409.
+// out of the answer. A create whose import_id is "dup", or the import_id
+// of a fixture row in the same account, is a 409.
 func serveRegisterWrites(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	t.Helper()
 	path := strings.TrimPrefix(r.URL.Path, "/plans/p1/")
@@ -227,7 +228,11 @@ func serveRegisterWrites(t *testing.T, w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case r.Method == http.MethodPost && path == "transactions":
-		if body.Transaction["import_id"] == "dup" {
+		duplicate := body.Transaction["import_id"] == "dup"
+		for _, row := range rows {
+			duplicate = duplicate || row["import_id"] != nil && row["import_id"] == body.Transaction["import_id"] && row["account_id"] == body.Transaction["account_id"]
+		}
+		if duplicate {
 			w.WriteHeader(http.StatusConflict)
 			_, _ = io.WriteString(w, `{"error":{"id":"409","name":"conflict","detail":"Conflict"}}`)
 			return

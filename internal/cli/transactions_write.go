@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
+	"time"
 
 	"github.com/jmcampanini/ynab-cli/internal/dates"
 	"github.com/jmcampanini/ynab-cli/internal/input"
@@ -65,7 +65,7 @@ func (s *writeSession) category(ctx context.Context, query string) (ynab.Categor
 		return ynab.Category{}, err
 	}
 	if group.Internal && group.Name == ynab.CreditCardPaymentsGroup {
-		return ynab.Category{}, fmt.Errorf("category %q is a credit card payment category, which the API ignores on a transaction; record a card payment as a transfer with --transfer-to", query)
+		return ynab.Category{}, flagErrorf("category %q is a credit card payment category, which the API ignores on a transaction; record a card payment as a transfer with --transfer-to", query)
 	}
 	return category, nil
 }
@@ -89,7 +89,7 @@ func (s *writeSession) categoryName(id string) string {
 // not become a payee. Several payees with that name is an error.
 func (s *writeSession) payee(ctx context.Context, query string) (id, name string, err error) {
 	if query == "" {
-		return "", "", errors.New("--payee needs a payee ID or name")
+		return "", "", flagErrorf("--payee needs a payee ID or name")
 	}
 	if s.payees == nil {
 		payees, loadErr := s.client.Payees(ctx, s.plan.ID)
@@ -168,7 +168,7 @@ func (s *writeSession) transferTarget(payeeID string) (ynab.Account, bool) {
 // plan accounts, where the API would ignore it.
 func transferCategoryConflict(source, target ynab.Account) error {
 	if source.OnPlan && target.OnPlan {
-		return fmt.Errorf("--category is not allowed on a transfer between the plan accounts %q and %q; the API ignores it", source.Name, target.Name)
+		return flagErrorf("--category is not allowed on a transfer between the plan accounts %q and %q; the API ignores it", source.Name, target.Name)
 	}
 	return nil
 }
@@ -309,7 +309,9 @@ func (s *writeSession) summary(past, base string, count int) string {
 
 // printTransactions writes the records in the chosen format; human output
 // is the register table followed by the summary line.
-func (s *writeSession) printTransactions(out io.Writer, output outputFlags, transactions []ynab.Transaction, summary string) error {
+func (s *writeSession) printTransactions(cmd *cobra.Command, output outputFlags, transactions []ynab.Transaction, summary string) error {
+	noteSummary(cmd, summary)
+	out := cmd.OutOrStdout()
 	records := s.records(transactions)
 	switch {
 	case output.jsonl:
@@ -331,7 +333,9 @@ func (s *writeSession) printTransactions(out io.Writer, output outputFlags, tran
 
 // printTransaction writes one record as transactions get does, followed
 // in human output by the summary line.
-func (s *writeSession) printTransaction(out io.Writer, output outputFlags, tx ynab.Transaction, summary string) error {
+func (s *writeSession) printTransaction(cmd *cobra.Command, output outputFlags, tx ynab.Transaction, summary string) error {
+	noteSummary(cmd, summary)
+	out := cmd.OutOrStdout()
 	records := s.records([]ynab.Transaction{tx})
 	if output.jsonl {
 		return render.JSONL(out, records)
@@ -393,7 +397,6 @@ func (s *writeSession) bulk(cmd *cobra.Command, output outputFlags, write bulkWr
 		}
 	}
 
-	out := cmd.OutOrStdout()
 	if s.dryRun {
 		previews := make([]ynab.Transaction, len(current))
 		for i, tx := range current {
@@ -404,7 +407,7 @@ func (s *writeSession) bulk(cmd *cobra.Command, output outputFlags, write bulkWr
 			}
 			previews[i] = s.preview(tx, write.change)
 		}
-		return s.printTransactions(out, output, previews, write.summary(s, len(previews)))
+		return s.printTransactions(cmd, output, previews, write.summary(s, len(previews)))
 	}
 
 	var applied []ynab.Transaction
@@ -432,12 +435,12 @@ func (s *writeSession) bulk(cmd *cobra.Command, output outputFlags, write bulkWr
 			if len(applied) == 0 {
 				return err
 			}
-			return errors.Join(err, s.printTransactions(out, output, applied, write.summary(s, len(applied))))
+			return errors.Join(err, s.printTransactions(cmd, output, applied, write.summary(s, len(applied))))
 		}
 		warnIgnoredSplitFields(cmd, write.change, stored)
 		applied = append(applied, stored...)
 	}
-	return s.printTransactions(out, output, applied, write.summary(s, len(applied)))
+	return s.printTransactions(cmd, output, applied, write.summary(s, len(applied)))
 }
 
 // missingRecords fails when the API's answer to a batch does not carry a
@@ -499,9 +502,9 @@ func transactionIDs(transactions []ynab.Transaction) []string {
 func oneOfIDsOrAll(args []string, all string, allSet bool) error {
 	switch {
 	case len(args) > 0 && allSet:
-		return fmt.Errorf("give transaction IDs or --%s, not both", all)
+		return flagErrorf("give transaction IDs or %s, not both", flagName(all))
 	case len(args) == 0 && !allSet:
-		return fmt.Errorf("give at least one transaction ID or --%s", all)
+		return flagErrorf("give at least one transaction ID or %s", flagName(all))
 	}
 	return nil
 }
@@ -544,6 +547,11 @@ func (f *transactionFields) resolve(cmd *cobra.Command, s *writeSession) (change
 	if flags.Changed("date") {
 		if change.Date, err = dates.Date(f.date, s.app.deps.now()); err != nil {
 			return change, nil, err
+		}
+		// The API refuses a future date; a dry run, which sends nothing,
+		// says so too rather than preview a write that would fail.
+		if today := s.app.deps.now().Format(time.DateOnly); s.dryRun && change.Date > today {
+			return change, nil, flagErrorf("--date %s is after today, %s; the API refuses future dates", change.Date, today)
 		}
 	}
 	if flags.Changed("amount") {
@@ -628,6 +636,9 @@ func (o *clearedStateOptions) bind(cmd *cobra.Command) {
 // transaction without --force.
 func (a *app) setClearedState(verb, state string, options *clearedStateOptions) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
+		if err := requireIDs(args); err != nil {
+			return err
+		}
 		s, err := a.openTransactionWrite(cmd, options.dryRun)
 		if err != nil {
 			return err
@@ -635,10 +646,22 @@ func (a *app) setClearedState(verb, state string, options *clearedStateOptions) 
 
 		check := func(tx ynab.Transaction) error {
 			if tx.Cleared == "reconciled" && !options.force {
-				return fmt.Errorf("transaction %s is reconciled; --force marks it %s, which undoes the reconciliation in the app", tx.ID, state)
+				return flagErrorf("transaction %s is reconciled; --force marks it %s, which undoes the reconciliation in the app", tx.ID, state)
 			}
 			return nil
 		}
 		return s.bulk(cmd, options.output, bulkWrite{base: verb, change: ynab.SaveTransaction{Cleared: state}, check: check, ids: args, past: state})
 	}
+}
+
+// requireIDs refuses an ID operand that is empty, which the API would
+// read as no ID at all, or that is not an ID, such as ../x, before any
+// request.
+func requireIDs(ids []string) error {
+	for _, id := range ids {
+		if err := ynab.CheckID(id); err != nil {
+			return err
+		}
+	}
+	return nil
 }

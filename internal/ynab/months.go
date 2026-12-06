@@ -27,7 +27,7 @@ func (c *Client) Months(ctx context.Context, planID string) ([]Month, error) {
 	var data struct {
 		Months []Month `json:"months"`
 	}
-	if err := c.get(ctx, "/plans/"+planID+"/months", &data); err != nil {
+	if err := c.get(ctx, planPath(planID, "months"), &data); err != nil {
 		return nil, err
 	}
 	return data.Months, nil
@@ -39,7 +39,7 @@ func (c *Client) Month(ctx context.Context, planID, month string) (Month, error)
 	var data struct {
 		Month Month `json:"month"`
 	}
-	if err := c.get(ctx, "/plans/"+planID+"/months/"+month, &data); err != nil {
+	if err := c.get(ctx, planPath(planID, "months", month), &data); err != nil {
 		return Month{}, err
 	}
 	return data.Month, nil
@@ -58,7 +58,7 @@ func (c *Client) UpdateMonthCategory(ctx context.Context, planID, month, categor
 	body := struct {
 		Category assignedAmount `json:"category"`
 	}{Category: assignedAmount{Milliunits: int64(assigned)}}
-	if err := c.do(ctx, http.MethodPatch, "/plans/"+planID+"/months/"+month+"/categories/"+categoryID, nil, body, &data); err != nil {
+	if err := c.do(ctx, http.MethodPatch, planPath(planID, "months", month, "categories", categoryID), nil, body, &data); err != nil {
 		return Category{}, err
 	}
 	if data.Category == nil {

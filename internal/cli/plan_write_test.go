@@ -54,6 +54,7 @@ func TestCategoriesCreateAndUpdateSendTheSaveBody(t *testing.T) {
 		{[]string{"update", "Bills: Rent", "--group", "Fun"}, `PATCH /plans/p1/categories/c2 {"category":{"category_group_id":"g2"}}`},
 		{[]string{"update", "Rent", "--no-target"}, `PATCH /plans/p1/categories/c2 {"category":{"goal_target":null}}`},
 		{[]string{"update", "Rent", "--target-date", "2027-01-15"}, `PATCH /plans/p1/categories/c2 {"category":{"goal_target_date":"2027-01-15"}}`},
+		{[]string{"update", "Rent", "--target-frequency", "monthly", "--target-date", "2027-01"}, `PATCH /plans/p1/categories/c2 {"category":{"goal_target":1500000,"goal_target_date":"2027-01-01","goal_frequency":"monthly"}}`},
 		{[]string{"update", "Rent", "--needs-whole-amount"}, `PATCH /plans/p1/categories/c2 {"category":{"goal_needs_whole_amount":true}}`},
 		{[]string{"update", "Credit Card Payments: Visa", "--target", "100"}, `PATCH /plans/p1/categories/c6 {"category":{"goal_target":100000}}`},
 		{[]string{"update", "Wishes: Internet", "--target", "750"}, `PATCH /plans/p1/categories/c5 {"category":{"goal_target":750000}}`},
@@ -88,14 +89,19 @@ func TestCategoryWritesRefuseWhatTheSpecForbids(t *testing.T) {
 	}{
 		{[]string{"create", "Water", "--group", "Bills", "--target-date", "2027-01"}, "--target-date requires --target on create", status.ExitFailure, false},
 		{[]string{"create", "Water", "--group", "Bills", "--needs-whole-amount"}, "--needs-whole-amount requires --target on create", status.ExitFailure, false},
-		{[]string{"create", "Water", "--group", "Bills", "--target", "10", "--target-frequency", "monthly", "--target-date", "2027-01"}, "target-frequency", status.ExitUsage, false},
+		{[]string{"create", "Water", "--group", "Bills", "--target", "10", "--target-frequency", "weekly", "--target-date", "2027-01"}, "a weekly target has no date", status.ExitFailure, false},
+		{[]string{"create", "Water", "--group", "Bills", "--target", "10", "--target-frequency", "yearly"}, "a yearly target needs --target-date", status.ExitFailure, false},
+		{[]string{"create", "Water", "--group", "Bills", "--target-frequency", "monthly"}, "--target-frequency requires --target on create", status.ExitFailure, false},
 		{[]string{"create", "Water", "--group", "Bills", "--target", "10", "--target-frequency", "daily"}, "invalid --target-frequency", status.ExitUsage, false},
 		{[]string{"create", "Water", "--group", "Bills", "--target", "0"}, "--target must be positive", status.ExitFailure, true},
 		{[]string{"create", "Water", "--group", "Bills", "--target", "5", "--target-date", "2027-13"}, "invalid --target-date", status.ExitFailure, false},
 		{[]string{"create", "", "--group", "Bills"}, "NAME must not be empty", status.ExitFailure, false},
-		{[]string{"update", "Rent", "--target-frequency", "monthly"}, "--target-frequency requires --target", status.ExitFailure, false},
+		{[]string{"update", "Dining Out", "--target-frequency", "monthly"}, `category "Dining Out" has no target to repeat`, status.ExitFailure, true},
+		// Internet (c1) has an 80.00 monthly target in the fixture.
+		{[]string{"update", "c1", "--target-frequency", "weekly"}, `category "c1" has a target of $80.00 monthly; changing how often it repeats changes what the amount means, so give --target with --target-frequency weekly`, status.ExitFailure, true},
+		{[]string{"update", "c1", "--target-frequency", "yearly"}, "a yearly target needs --target-date, the date it is due each year", status.ExitFailure, true},
 		{[]string{"update", "Rent", "--no-target", "--target", "5"}, "no-target", status.ExitUsage, false},
-		{[]string{"update", "Rent"}, "at least one field flag", status.ExitFailure, false},
+		{[]string{"update", "Rent"}, "give at least one field to change", status.ExitFailure, false},
 		{[]string{"update", "Rent", "--name", ""}, "--name must not be empty", status.ExitFailure, false},
 		{[]string{"update", "Credit Card Payments: Visa", "--target", "100", "--target-frequency", "monthly"}, "--target-frequency is not supported on a credit card payment category", status.ExitFailure, true},
 		{[]string{"update", "Credit Card Payments: Visa", "--needs-whole-amount"}, "--needs-whole-amount is not supported on a credit card payment category", status.ExitFailure, true},
@@ -134,28 +140,23 @@ func TestCategoryDryRunsPreviewTheTargetFromTheSpecRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := `id                  c2
-name                Rent
-group               Bills
-month               2026-09
-hidden              false
-internal            false
+	want := `id               c2
+name             Rent
+group            Bills
+month            2026-09
+hidden           false
+internal         false
 note
-assigned            $1,500.00
-activity            -$1,500.00
-available           $0.00
-target              monthly funding (MF)
-target amount       $1,600.00
-target date         2027-06-01
-target cadence      monthly
-target day          last day of the month
+assigned         $1,500.00
+activity         -$1,500.00
+available        $0.00
+target           monthly funding (MF)
+target amount    $1,600.00
+target date      2027-06-01
+target cadence   monthly
+target day
 target rollover
-target created      2024-01
-target progress     100%
-target months left  1
-target underfunded  $0.00
-target funded       $1,500.00
-target left         $0.00
+target created   2024-01
 target snoozed
 
 dry run, nothing changed: would update category "Bills: Rent"
@@ -168,7 +169,7 @@ dry run, nothing changed: would update category "Bills: Rent"
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantCreated := `{"id":"","name":"Water","group":"Bills","group_id":"g1","month":"2026-09","hidden":false,"internal":false,"assigned":0.00,"activity":0.00,"available":0.00,"target":{"type":"NEED","amount":40.00,"date":"2027-06-01"},"dry_run":true}` + "\n"
+	wantCreated := `{"id":"","name":"Water","group":"Bills","group_id":"g1","month":"2026-09","hidden":false,"internal":false,"assigned":0.00,"activity":0.00,"available":0.00,"target":{"description":"plan your spending (NEED): 40.00, due by 2027-06-01","type":"NEED","amount":40.00,"date":"2027-06-01"},"dry_run":true}` + "\n"
 	if created != wantCreated {
 		t.Errorf("create --dry-run --jsonl =\n%s\nwant\n%s", created, wantCreated)
 	}
@@ -177,7 +178,7 @@ dry run, nothing changed: would update category "Bills: Rent"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(card, `"target":{"type":"MF","amount":100.00}`) {
+	if !strings.Contains(card, `"target":{"description":"monthly funding (MF): 100.00","type":"MF","amount":100.00}`) {
 		t.Errorf("credit card update --dry-run --jsonl = %s, want an MF target", card)
 	}
 
@@ -395,6 +396,36 @@ created savings account "Emergency Fund" with $1,000.50
 		// costs the plans read.
 		if (tc.wantExit == status.ExitUsage || tc.wantErr == "NAME must not be empty") && len(h.requests) != 0 {
 			t.Errorf("accounts create %v made requests before rejecting the input: %v", tc.args, h.requests)
+		}
+	}
+}
+
+// TestDryRunPreviewsSayWhatTheyLeaveOut checks the note each kind of
+// preview prints on stderr, and that a category preview prints no blank
+// rows for the target progress it cannot compute.
+func TestDryRunPreviewsSayWhatTheyLeaveOut(t *testing.T) {
+	tests := []struct {
+		args []string
+		note string
+	}{
+		{[]string{"categories", "update", "c1", "--target", "90", "--dry-run"},
+			"dry run: target underfunded, overall_funded, overall_left, percent_complete, and months_to_assign are left out because only the API computes them from the changed target"},
+		{[]string{"months", "assign", "c1", "50", "--dry-run"},
+			"dry run: target overall_funded, overall_left, and percent_complete are left out because only the API computes them; underfunded shrinks by the amount assigned"},
+	}
+	for _, test := range tests {
+		h := newHarness(t)
+		stdout, stderr, err := h.executeStreams(t, test.args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimSpace(stderr) != test.note {
+			t.Errorf("%v stderr = %q, want %q", test.args, stderr, test.note)
+		}
+		for _, row := range []string{"target progress", "target months left", "target underfunded", "target funded", "target left"} {
+			if strings.Contains(stdout, row) {
+				t.Errorf("%v prints the blank row %q:\n%s", test.args, row, stdout)
+			}
 		}
 	}
 }

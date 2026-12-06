@@ -2,6 +2,7 @@ package cli
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -132,7 +133,7 @@ import errors    Visa
 	if table != wantTable {
 		t.Errorf("plans status =\n%s\nwant\n%s", table, wantTable)
 	}
-	wantJSONL := `{"month":"2026-09","ready_to_assign":-500.00,"overspent_count":1,"overspent_total":-25.00,"underfunded_count":0,"underfunded_total":0.00,"unapproved_count":3,"uncategorized_count":2,"import_error_accounts":["Visa"]}` + "\n"
+	wantJSONL := `{"month":"2026-09","ready_to_assign":-500.00,"overspent_count":1,"overspent_total":-25.00,"underfunded_count":0,"underfunded_total":0.00,"unapproved_count":3,"uncategorized_count":2,"import_error_accounts":["Visa"],"overspent":[{"id":"c3","name":"Dining Out","group":"Fun","amount":-25.00}],"underfunded":[]}` + "\n"
 	if jsonl != wantJSONL {
 		t.Errorf("plans status --jsonl =\n%s\nwant\n%s", jsonl, wantJSONL)
 	}
@@ -155,14 +156,18 @@ func TestPlanStatusUnderfundedAndImportErrorsFromFixtures(t *testing.T) {
 	month := ynab.Month{Month: "2026-09-01", Categories: groups[0].Categories}
 	accounts := []ynab.Account{{Name: "Open", DirectImportInError: true}, {Name: "Closed", Closed: true, DirectImportInError: true}}
 
-	status, err := newPlanStatus(month, groups, accounts, nil, nil)
+	status, _, err := newPlanStatus(month, groups, accounts, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := statusRecord{Month: "2026-09", UnderfundedCount: 1, UnderfundedTotal: 100000, ImportErrorAccounts: []string{"Open"}}
-	if !reflect.DeepEqual(status.record, want) {
-		t.Errorf("status = %+v, want %+v", status.record, want)
+	want := statusRecord{
+		Month: "2026-09", Overspent: []statusCategory{}, UnderfundedCount: 1, UnderfundedTotal: 100000,
+		Underfunded:         []statusCategory{{ID: "c", Name: "Internet", Group: "Bills", Amount: 100000}},
+		ImportErrorAccounts: []string{"Open"},
+	}
+	if !reflect.DeepEqual(status, want) {
+		t.Errorf("status = %+v, want %+v", status, want)
 	}
 	if got := status.fields(nil)[4]; got != [2]string{"underfunded", "1 target, 100.00: Internet 100.00"} {
 		t.Errorf("underfunded field = %q", got)
@@ -176,12 +181,44 @@ func TestPlanStatusCountsUncategorizedButNotInflowOverspending(t *testing.T) {
 	}}}
 	month := ynab.Month{Month: "2026-09-01", Categories: groups[0].Categories}
 
-	status, err := newPlanStatus(month, groups, nil, nil, nil)
+	status, _, err := newPlanStatus(month, groups, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if status.record.OverspentCount != 1 || status.record.OverspentTotal != -20000 {
-		t.Errorf("newPlanStatus() = %+v, want one overspent category totaling -20.00", status.record)
+	if status.OverspentCount != 1 || status.OverspentTotal != -20000 {
+		t.Errorf("newPlanStatus() = %+v, want one overspent category totaling -20.00", status)
+	}
+}
+
+// TestPlansStatusCSVKeepsItsColumnOrder pins the CSV header: the columns
+// the command had before keep their positions, and the category lists
+// come after them, so scripts reading by position keep working.
+func TestPlansStatusCSVKeepsItsColumnOrder(t *testing.T) {
+	h := newHarness(t)
+	out, err := h.execute(t, "plans", "status", "--csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	header, _, _ := strings.Cut(out, "\n")
+	want := "month,ready_to_assign,age_of_money,overspent_count,overspent_total,underfunded_count,underfunded_total,unapproved_count,uncategorized_count,import_error_accounts,overspent,underfunded"
+	if header != want {
+		t.Errorf("header =\n%s\nwant\n%s", header, want)
+	}
+}
+
+// TestPlansStatusReadsTheMonthItNames checks that --month reads that
+// month and summarizes it, while the counts still describe the plan now.
+func TestPlansStatusReadsTheMonthItNames(t *testing.T) {
+	h := newHarness(t)
+	out, err := h.execute(t, "plans", "status", "--month", "2026-08", "--jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out, `{"month":"2026-08",`) || !slices.Contains(h.requests, "/plans/p1/months/2026-08-01") {
+		t.Errorf("plans status --month 2026-08 = %s, requests %v; want August read and summarized", out, h.requests)
+	}
+	if _, err := h.execute(t, "plans", "status", "--month", "October"); err == nil || !strings.Contains(err.Error(), `invalid month "October"`) {
+		t.Errorf("plans status --month October = %v, want the month refused", err)
 	}
 }
