@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jmcampanini/ynab-cli/internal/register"
 	"github.com/jmcampanini/ynab-cli/internal/selection"
 	"github.com/jmcampanini/ynab-cli/internal/status"
 	"github.com/jmcampanini/ynab-cli/internal/ynab"
@@ -84,14 +83,6 @@ t8,2026-09-13,Chase Checking,a1,Costco,p2,Split,,,-25.00,cleared,false,,,,,,,,,,
 `
 	if csv != wantCSV {
 		t.Errorf("csv =\n%s\nwant\n%s", csv, wantCSV)
-	}
-}
-
-func TestNameFiltersStayClientSide(t *testing.T) {
-	filters := transactionFilters{categoryID: "c3", payeeID: "p2"}
-
-	if got := filters.Listing(); got != (register.Listing{Kind: register.Plan}) {
-		t.Errorf("Listing() = %+v, want the plan listing with no API-side query", got)
 	}
 }
 

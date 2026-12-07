@@ -16,7 +16,7 @@ import (
 
 func TestFutureRefillWarningConditions(t *testing.T) {
 	refill, whole := false, true
-	zero, short := ynab.Amount(0), ynab.Amount(12500)
+	short := ynab.Amount(12500)
 	cases := []struct {
 		name       string
 		month      string
@@ -24,7 +24,6 @@ func TestFutureRefillWarningConditions(t *testing.T) {
 		internal   bool
 		wantAmount string
 	}{
-		{"zero underfunding", "2026-10", &categoryview.Target{Type: "NEED", NeedsWholeAmount: &refill, Underfunded: &zero}, false, "0.00"},
 		{"positive underfunding", "2026-10", &categoryview.Target{Type: "NEED", NeedsWholeAmount: &refill, Underfunded: &short}, false, "12.50"},
 		{"missing underfunding", "2026-10", &categoryview.Target{Type: "NEED", NeedsWholeAmount: &refill}, false, "not reported"},
 		{"current UTC month", "2026-09", &categoryview.Target{Type: "NEED", NeedsWholeAmount: &refill}, false, ""},

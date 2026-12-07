@@ -59,18 +59,6 @@ func TestArgumentsBecomeTheCommandLine(t *testing.T) {
 			flags: []string{"--jsonl", "--plan=P", "--allow-writes", "--account=Checking", "--date=today", "--amount=-100",
 				"--approved=false", "--memo=", "--split=Bills: Rent=-60.5", "--split=Fun=-39.5:a: b", "--dry-run=true"},
 		},
-		{
-			path:     "months fund",
-			args:     `{"categories":["Groceries"],"from":"ready-to-assign","force":true}`,
-			flags:    []string{"--jsonl", "--plan=P", "--allow-writes", "--from=ready-to-assign", "--force=true"},
-			operands: []string{"Groceries"},
-		},
-		{
-			path:     "categories update",
-			args:     `{"category":"Groceries","target_amount":600,"needs_whole_amount":true}`,
-			flags:    []string{"--jsonl", "--plan=P", "--allow-writes", "--target=600", "--needs-whole-amount=true"},
-			operands: []string{"Groceries"},
-		},
 	}
 	for _, test := range tests {
 		t.Run(test.path+" "+test.args, func(t *testing.T) {

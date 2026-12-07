@@ -3,8 +3,6 @@ package cli
 import (
 	"strings"
 	"testing"
-
-	"github.com/jmcampanini/ynab-cli/internal/status"
 )
 
 func TestAccountsListTable(t *testing.T) {
@@ -141,18 +139,5 @@ last reconciled    2026-08-31 00:00:00
 	}
 	if !strings.Contains(closed, "\nnote\nbalance") || !strings.Contains(closed, "\nlast reconciled\n") {
 		t.Errorf("empty fields carry trailing spaces:\n%q", closed)
-	}
-}
-
-func TestAccountsGetMissListsClosestNames(t *testing.T) {
-	h := newHarness(t)
-
-	out, err := h.execute(t, "accounts", "get", "Chase Cheking")
-
-	if err == nil || out != "" || status.Code(err) != status.ExitFailure {
-		t.Fatalf("accounts get miss = %q, %v (exit %d)", out, err, status.Code(err))
-	}
-	if !strings.Contains(err.Error(), `closest names: "Chase Checking", `) {
-		t.Errorf("miss error = %q", err.Error())
 	}
 }

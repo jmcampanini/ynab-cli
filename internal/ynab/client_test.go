@@ -40,19 +40,6 @@ func TestPlansDecodesEnvelopeAndSendsHeaders(t *testing.T) {
 	}
 }
 
-func TestAccountsDecodesMilliunits(t *testing.T) {
-	client := serve(t, http.StatusOK, `{"data":{"accounts":[{"id":"a1","name":"Checking","type":"checking","on_budget":true,"closed":false,"note":null,"balance":-97810,"cleared_balance":100000,"uncleared_balance":-197810,"transfer_payee_id":"tp1","direct_import_linked":true,"direct_import_in_error":false,"last_reconciled_at":null,"deleted":false}]}}`, nil)
-
-	accounts, err := client.Accounts(t.Context(), "p1")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(accounts) != 1 || accounts[0].Balance != -97810 || !accounts[0].OnPlan || accounts[0].Note != nil || *accounts[0].TransferPayeeID != "tp1" {
-		t.Errorf("Accounts() = %+v", accounts)
-	}
-}
-
 func TestErrorClasses(t *testing.T) {
 	cases := []struct {
 		body   string

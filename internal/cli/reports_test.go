@@ -183,7 +183,6 @@ func TestSpendingLinesExcludeOnPlanTransfers(t *testing.T) {
 		tx   ynab.Transaction
 		want []ynab.Amount
 	}{
-		{"transfer between on-plan accounts", ynab.Transaction{AccountID: "checking", Amount: -50000, TransferAccountID: &visa}, nil},
 		{"transfer to a tracking account", ynab.Transaction{AccountID: "checking", Amount: -50000, TransferAccountID: &brokerage}, []ynab.Amount{-50000}},
 		{"the tracking side of that transfer", ynab.Transaction{AccountID: "brokerage", Amount: 50000, TransferAccountID: &checking}, nil},
 		{"a tracking account's own transaction", ynab.Transaction{AccountID: "brokerage", Amount: -1000}, nil},

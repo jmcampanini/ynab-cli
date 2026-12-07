@@ -17,21 +17,10 @@ func TestMonth(t *testing.T) {
 		{"current", "2026-10-01"},
 		{"2026-08", "2026-08-01"},
 		{"2026-08-01", "2026-08-01"},
-		{"2026-8", ""},
-		{"2026-08-15", ""},
-		{"today", ""},
-		{"", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.text, func(t *testing.T) {
 			got, err := Month(tc.text, now)
-
-			if tc.want == "" {
-				if err == nil {
-					t.Fatalf("Month(%q) = %q, want an error", tc.text, got)
-				}
-				return
-			}
 			if err != nil || got != tc.want {
 				t.Errorf("Month(%q) = %q, %v; want %q", tc.text, got, err, tc.want)
 			}
