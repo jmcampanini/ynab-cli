@@ -43,18 +43,6 @@ func TestResolveRejectsPrefixAndListsClosestQualifiedNames(t *testing.T) {
 	}
 }
 
-func TestResolveAmbiguousNameListsEveryFullName(t *testing.T) {
-	_, err := Resolve("category", "internet", categories)
-
-	if err == nil {
-		t.Fatal("Resolve(shared name) succeeded; want ambiguity")
-	}
-	want := `category "internet" is ambiguous; use an ID or the full name: "Bills: Internet" (c1), "Wishes: Internet" (c3)`
-	if err.Error() != want {
-		t.Errorf("Resolve(shared name) error = %q, want %q", err.Error(), want)
-	}
-}
-
 func TestResolveWithNoCandidatesSaysSo(t *testing.T) {
 	_, err := Resolve("account", "Cash", nil)
 

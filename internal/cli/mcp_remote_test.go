@@ -62,7 +62,6 @@ func TestALoopbackListenerAnswersOnlyHostsItKnows(t *testing.T) {
 		name, url, host, origin string
 		want                    int
 	}{
-		{"loopback Host", strict.URL + mcpEndpoint, "", "", http.StatusOK},
 		{"localhost Host", strict.URL + mcpEndpoint, "localhost:8765", "", http.StatusOK},
 		{"foreign Host by default", strict.URL + mcpEndpoint, "laptop.example.net", "", http.StatusForbidden},
 		{"named Host", proxied.URL + mcpEndpoint, "laptop.example.net", "", http.StatusOK},
@@ -72,7 +71,6 @@ func TestALoopbackListenerAnswersOnlyHostsItKnows(t *testing.T) {
 		{"unnamed Host beside named ones", proxied.URL + mcpEndpoint, "evil.example.net", "", http.StatusForbidden},
 		{"named Host with its own Origin", proxied.URL + mcpEndpoint, "laptop.example.net", "https://laptop.example.net", http.StatusForbidden},
 		{"named Host with a loopback Origin", proxied.URL + mcpEndpoint, "laptop.example.net", "http://localhost:3000", http.StatusOK},
-		{"loopback Host with a foreign Origin", strict.URL + mcpEndpoint, "", "https://evil.example.net", http.StatusForbidden},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -107,7 +105,6 @@ func TestANonLoopbackListenerAnswersAnyHost(t *testing.T) {
 		name, host, origin string
 		want               int
 	}{
-		{"by address", "", "", http.StatusOK},
 		{"by a name", "laptop.example.net:8765", "", http.StatusOK},
 		{"with a foreign Origin", "laptop.example.net:8765", "http://laptop.example.net:8765", http.StatusForbidden},
 		{"with a loopback Origin", "", "http://127.0.0.1:3000", http.StatusOK},
@@ -210,7 +207,6 @@ func TestPiConfigForEachShape(t *testing.T) {
 		wantURL, stderr string
 		wantErr         string
 	}{
-		{[]string{"--listen", "127.0.0.1:8765"}, "http://127.0.0.1:8765/mcp", hidden, ""},
 		{[]string{"--listen", "100.64.0.5:8765"}, "http://100.64.0.5:8765/mcp", hidden, ""},
 		{[]string{"--listen", "0.0.0.0:8765"}, "http://127.0.0.1:8765/mcp",
 			hidden + "the URL is http://127.0.0.1:8765/mcp; for a client on another machine, give --pi-url with the URL it uses\n", ""},

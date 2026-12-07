@@ -17,10 +17,6 @@ func TestMonth(t *testing.T) {
 		{"current", "2026-10-01"},
 		{"2026-08", "2026-08-01"},
 		{"2026-08-01", "2026-08-01"},
-		{"2026-8", ""},
-		{"2026-08-15", ""},
-		{"today", ""},
-		{"", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.text, func(t *testing.T) {

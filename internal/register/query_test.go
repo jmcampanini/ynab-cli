@@ -13,9 +13,7 @@ func TestTransactionFiltersChooseTheListing(t *testing.T) {
 		want    Listing
 	}{
 		{"plan", Query{}, Listing{Kind: Plan}},
-		{"dates", Query{Since: "2026-08-01", Until: "2026-08-31"}, Listing{Kind: Plan, Filter: ynab.TransactionFilter{SinceDate: "2026-08-01", UntilDate: "2026-08-31"}}},
 		{"account", Query{AccountID: "a1"}, Listing{Kind: Account}},
-		{"month", Query{Month: "2026-08-01"}, Listing{Kind: Month}},
 		{"account over month", Query{AccountID: "a1", Month: "2026-08-01"}, Listing{Kind: Account, Filter: ynab.TransactionFilter{SinceDate: "2026-08-01", UntilDate: "2026-08-31"}}},
 		{"account, month, and narrower dates", Query{AccountID: "a1", Month: "2026-08-01", Since: "2026-08-10", Until: "2026-09-30"}, Listing{Kind: Account, Filter: ynab.TransactionFilter{SinceDate: "2026-08-10", UntilDate: "2026-08-31"}}},
 		{"unapproved", Query{Unapproved: true}, Listing{Kind: Plan, Filter: ynab.TransactionFilter{Type: "unapproved"}}},

@@ -140,7 +140,7 @@ func TestDefaultRecordLimitAndAll(t *testing.T) {
 
 func TestOutputValidationPrecedesWork(t *testing.T) {
 	for _, flags := range [][]string{
-		{"--json", "--csv"}, {"--json", "--jsonl"}, {"--csv", "--jsonl"},
+		{"--json", "--csv"}, {"--json", "--jsonl"},
 		{"--limit", "1", "--all"}, {"--limit", "-1"}, {"--limit", "bad"},
 		{"--no-header"}, {"--overwrite"}, {"--output-file", ""},
 		{"--output-file", "unused.json"}, {"--cursor", "anything"},

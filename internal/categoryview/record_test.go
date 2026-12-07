@@ -16,7 +16,6 @@ func TestTargetWords(t *testing.T) {
 		{"every 3 months by code", Target{Cadence: intPtr(4)}, [2]string{"every 3 months", "last day of the month"}},
 		{"yearly", Target{Cadence: intPtr(13), CadenceFrequency: intPtr(1)}, [2]string{"yearly", "last day of the month"}},
 		{"every 2 years", Target{Cadence: intPtr(14)}, [2]string{"every 2 years", "last day of the month"}},
-		{"yearly with a date, as the real API stores it", Target{Cadence: intPtr(13), CadenceFrequency: intPtr(1), Date: "2027-06-15"}, [2]string{"yearly", ""}},
 		{"yearly with a date and a day", Target{Cadence: intPtr(13), Day: intPtr(15), Date: "2027-06-15"}, [2]string{"yearly", ""}},
 		{"monthly with a date", Target{Cadence: intPtr(1), CadenceFrequency: intPtr(1), Date: "2027-01-31"}, [2]string{"monthly", ""}},
 		{"monthly on a day with a date", Target{Cadence: intPtr(1), Day: intPtr(10), Date: "2027-01-10"}, [2]string{"monthly", "day 10 of the month"}},

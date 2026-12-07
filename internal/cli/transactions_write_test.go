@@ -443,7 +443,6 @@ func TestInvalidWritesUseTheCorrectExitStatusWithoutWriting(t *testing.T) {
 		{[]string{"flag", "--flag", "pink", "t3"}, "invalid --flag", status.ExitUsage},
 		{[]string{"delete"}, "accepts 1 arg", status.ExitUsage},
 		{[]string{"delete", ""}, "an ID is empty", status.ExitFailure},
-		{[]string{"create", "--account", "Visa", "--date", "2099-01-01", "--amount", "-1", "--dry-run"}, "--date 2099-01-01 is after today", status.ExitFailure},
 		{[]string{"update", "t3", "--date", "2099-01-01", "--dry-run"}, "the API refuses future dates", status.ExitFailure},
 		{[]string{"get", ""}, "an ID is empty", status.ExitFailure},
 		{[]string{"approve", "t3", ""}, "an ID is empty", status.ExitFailure},

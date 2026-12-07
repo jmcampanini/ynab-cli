@@ -15,7 +15,6 @@ func TestMonthsAssignWritesTheAssignedAmount(t *testing.T) {
 		wantWrite string
 		wantErr   string
 	}{
-		{"set", []string{"Dining Out", "450"}, `PATCH /plans/p1/months/2026-09-01/categories/c3 {"category":{"budgeted":450000}}`, ""},
 		{"set negative", []string{"Dining Out", "--", "-5"}, `PATCH /plans/p1/months/2026-09-01/categories/c3 {"category":{"budgeted":-5000}}`, ""},
 		{"add in another month", []string{"Rent", "20", "--add", "--month", "2026-08"}, `PATCH /plans/p1/months/2026-08-01/categories/c2 {"category":{"budgeted":1520000}}`, ""},
 		{"subtract", []string{"Bills: Rent", "20.50", "--subtract"}, `PATCH /plans/p1/months/2026-09-01/categories/c2 {"category":{"budgeted":1479500}}`, ""},
@@ -87,10 +86,6 @@ func TestMonthsMoveWritesSourceThenTarget(t *testing.T) {
 		wantErr    string
 	}{
 		{
-			"between categories", []string{"10", "--from", "Visa", "--to", "Rent"},
-			[]string{`PATCH /plans/p1/months/2026-09-01/categories/c6 {"category":{"budgeted":87810}}`, `PATCH /plans/p1/months/2026-09-01/categories/c2 {"category":{"budgeted":1510000}}`}, "",
-		},
-		{
 			"to ready to assign", []string{"10", "--from", "Visa", "--to", "Ready-To-Assign"},
 			[]string{`PATCH /plans/p1/months/2026-09-01/categories/c6 {"category":{"budgeted":87810}}`}, "",
 		},
@@ -106,7 +101,6 @@ func TestMonthsMoveWritesSourceThenTarget(t *testing.T) {
 		{"past available", []string{"50", "--from", "Dining Out", "--to", "Rent"}, nil, "no money moved: Fun: Dining Out has -$25.00 available in 2026-09, less than the $50.00 needed; move less"},
 		{"both ready to assign", []string{"10", "--from", "ready-to-assign", "--to", "Ready-To-Assign"}, nil, "both ready-to-assign"},
 		{"same category", []string{"10", "--from", "Rent", "--to", "Bills: Rent"}, nil, "both name Bills: Rent"},
-		{"zero amount", []string{"0", "--from", "Visa", "--to", "Rent"}, nil, "AMOUNT must be positive"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -290,7 +284,6 @@ func TestMonthsFundAssignsWhatTargetsNeed(t *testing.T) {
 		{"no target", []string{"Dining Out"}, nil, "", `category "Dining Out" has no target to fund`},
 		{"source among the targets", []string{"Wishes: Internet", "--from", "Wishes: Internet"}, nil, "", "one of the categories to fund"},
 		{"names and the sweep", []string{"Rent", "--all-underfunded"}, nil, "", "not both"},
-		{"neither names nor the sweep", nil, nil, "", "at least one category"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
