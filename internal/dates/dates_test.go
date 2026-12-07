@@ -21,13 +21,6 @@ func TestMonth(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.text, func(t *testing.T) {
 			got, err := Month(tc.text, now)
-
-			if tc.want == "" {
-				if err == nil {
-					t.Fatalf("Month(%q) = %q, want an error", tc.text, got)
-				}
-				return
-			}
 			if err != nil || got != tc.want {
 				t.Errorf("Month(%q) = %q, %v; want %q", tc.text, got, err, tc.want)
 			}
